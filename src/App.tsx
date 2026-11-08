@@ -57,9 +57,9 @@ function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => void })
   return (
     <div className="auth-shell">
       <form className="auth-card" onSubmit={handleSubmit}>
-        <div className="auth-mark">✦</div>
-        <div className="auth-kicker">GESTIÓ ESCOLAR</div>
-        <h1>CRM Admissions</h1>
+        <img className="auth-logo" src="/logo-escola.png" alt="Vedruna Carme Sabadell" />
+        <div className="auth-kicker">GESTIÓ D’ADMISSIONS</div>
+        <h1>VCS Admissions</h1>
         <p className="auth-intro">{resetMode ? 'Et farem arribar un enllaç per restablir la contrasenya.' : 'Inicia sessió amb el compte que t’ha autoritzat el centre.'}</p>
         <label htmlFor="email">Correu electrònic</label>
         <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
@@ -1290,7 +1290,7 @@ function PupilsSection() {
                       <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
                       <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
                       <div><small>Estat</small><b>{admission.status}</b></div>
-                      <div><small>Categoria de plaça</small><b>{admission.place_type || 'Sense classificar'}</b></div>
+                      <div><small>Tipus de plaça sol·licitada</small><select aria-label="Tipus de plaça sol·licitada" value={admission.place_type || 'ORDINARIA'} onChange={async event => { const nextType = event.target.value; if (!supabase) return; const { error } = await supabase.from('admissions').update({ place_type: nextType }).eq('id', admission.id); if (error) { window.alert('No s’ha pogut desar el tipus de plaça: ' + error.message); return; } setAdmissions(current => current.map(item => item.id === admission.id ? { ...item, place_type: nextType } : item)); }}><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select></div>
                       {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
                     </div>
                     <div className="interviews-panel">
@@ -1456,6 +1456,64 @@ type PlaceAdmission = {
 };
 
 type PlacePupil = { id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null };
+
+type GlobalInterviewRow = {
+  id: string; admission_id: string; interview_date: string | null; is_primary: boolean;
+  interviewer: string | null; observations: string | null; pupil_name: string; course_name: string;
+  academic_year: string; admission_status: string; place_type: string | null;
+};
+
+function InterviewsSection() {
+  const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
+  const [courseFilter, setCourseFilter] = useState('Tots');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => { void load(); }, []);
+  async function load() {
+    if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
+    setLoading(true); setError('');
+    const { data: interviews, error: interviewError } = await supabase.from('interviews')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .order('interview_date', { ascending: false, nullsFirst: false });
+    if (interviewError) { setError('No s’han pogut consultar les entrevistes: ' + interviewError.message); setLoading(false); return; }
+    const list = interviews ?? [];
+    if (!list.length) { setRows([]); setLoading(false); return; }
+    const admissionIds = [...new Set(list.map((x: any) => x.admission_id))];
+    const { data: admissions, error: admissionError } = await supabase.from('admissions')
+      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type').in('id', admissionIds);
+    if (admissionError) { setError('No s’han pogut consultar els expedients: ' + admissionError.message); setLoading(false); return; }
+    const admissionRows = admissions ?? [];
+    const pupilIds = [...new Set(admissionRows.map((x: any) => x.pupil_id).filter(Boolean))];
+    const offeringIds = [...new Set(admissionRows.map((x: any) => x.course_offering_id).filter(Boolean))];
+    const yearIds = [...new Set(admissionRows.map((x: any) => x.academic_year_id).filter(Boolean))];
+    const [pupilsRes, offeringsRes, yearsRes] = await Promise.all([
+      pupilIds.length ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds) : Promise.resolve({data:[],error:null} as any),
+      offeringIds.length ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds) : Promise.resolve({data:[],error:null} as any),
+      yearIds.length ? supabase.from('academic_years').select('id, name').in('id', yearIds) : Promise.resolve({data:[],error:null} as any),
+    ]);
+    const pupilMap = new Map((pupilsRes.data ?? []).map((x: any) => [x.id, `${x.first_name} ${x.last_name}`.trim()]));
+    const offeringMap = new Map((offeringsRes.data ?? []).map((x: any) => [x.id, x.course_name]));
+    const yearMap = new Map((yearsRes.data ?? []).map((x: any) => [x.id, x.name]));
+    const admissionMap = new Map(admissionRows.map((x: any) => [x.id, x]));
+    setRows(list.map((item: any) => {
+      const a: any = admissionMap.get(item.admission_id) || {};
+      return { ...item, pupil_name: pupilMap.get(a.pupil_id) || 'Alumne no trobat', course_name: offeringMap.get(a.course_offering_id) || 'Curs no especificat', academic_year: yearMap.get(a.academic_year_id) || '—', admission_status: a.status || '—', place_type: a.place_type || null };
+    }));
+    setLoading(false);
+  }
+  const courses = [...new Set(rows.map(r => r.course_name))].sort((a,b)=>a.localeCompare(b,'ca'));
+  const filtered = courseFilter === 'Tots' ? rows : rows.filter(r => r.course_name === courseFilter);
+  const uniquePupils = new Set(filtered.map(r => r.pupil_name)).size;
+  return <section className="global-interviews">
+    <div className="pupils-toolbar"><div><h3>Seguiment global d’entrevistes</h3><p>Totes les entrevistes registrades als expedients.</p></div>
+      <label className="course-filter">Filtra per curs<select value={courseFilter} onChange={e=>setCourseFilter(e.target.value)}><option value="Tots">Tots els cursos</option>{courses.map(c=><option key={c} value={c}>{c}</option>)}</select></label>
+    </div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    <div className="stats interview-stats"><section className="card"><small>Entrevistes</small><h2>{filtered.length}</h2></section><section className="card"><small>Alumnes entrevistats</small><h2>{uniquePupils}</h2></section><section className="card"><small>Principals</small><h2>{filtered.filter(r=>r.is_primary).length}</h2></section><section className="card"><small>Addicionals</small><h2>{filtered.filter(r=>!r.is_primary).length}</h2></section></div>
+    {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes als expedients, apareixeran en aquesta taula.</p></div> :
+      <div className="pupils-table-wrap"><table className="pupils-table global-interviews-table"><thead><tr><th>Data</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead><tbody>{filtered.map(r=><tr key={r.id}><td>{r.interview_date ? new Date(r.interview_date).toLocaleString('ca-ES') : '—'}</td><td><b>{r.pupil_name}</b></td><td>{r.course_name}</td><td>{r.academic_year}</td><td>{r.interviewer || '—'}</td><td>{r.is_primary ? 'Principal' : 'Addicional'}</td><td>{r.admission_status}</td><td>{r.place_type || 'Sense classificar'}</td><td className="interview-observations">{r.observations || '—'}</td></tr>)}</tbody></table></div>}
+  </section>;
+}
 
 function PlacesSection({ role }: { role: string }) {
   const [years, setYears] = useState<AcademicYearOption[]>([]);
@@ -1732,10 +1790,10 @@ export default function App() {
   }
 
   if (access === 'unconfigured') {
-    return <div className="auth-shell"><div className="auth-card"><h1>CRM Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
+    return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
   }
   if (access === 'checking') {
-    return <div className="auth-shell"><div className="auth-card"><h1>CRM Admissions</h1><p className="auth-intro">Comprovant l’accés…</p></div></div>;
+    return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><p className="auth-intro">Comprovant l’accés…</p></div></div>;
   }
   if (passwordRecovery && session) {
     return <PasswordRecoveryScreen onDone={() => { setPasswordRecovery(false); setAuthError('Contrasenya actualitzada correctament.'); }} />;
@@ -1749,7 +1807,7 @@ export default function App() {
 
   return <div className="shell">
     <aside className={open ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><div className="mark">✦</div><div><b>CRM Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
+      <div className="brand"><img className="brand-logo" src="/logo-escola.png" alt="Vedruna Carme Sabadell" /><div><b>VCS Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
       <div className="school">● Centre educatiu <span>⌄</span></div>
       <label>GESTIÓ</label>
       {items.map(([name, Icon]) => <button key={name} className={page === name ? 'nav active' : 'nav'} onClick={() => { setPage(name); setOpen(false); }}><Icon size={18} />{name}</button>)}
@@ -1761,11 +1819,11 @@ export default function App() {
     </aside>
     {open && <button className="scrim" onClick={() => setOpen(false)} />}
     <main>
-      <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>CRM Admissions　/　<b>{page}</b></span><Search size={18} /></header>
+      <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>VCS Admissions　/　<b>{page}</b></span><Search size={18} /></header>
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
-        <div className="warning"><AlertCircle size={18} /><div><b>Entorn de prova</b><p>Has iniciat sessió correctament. Les estadístiques i els expedients que es mostren encara són exemples; aquesta versió encara no desa ni consulta expedients reals.</p></div></div>
-        {page === 'Alumnes i famílies' ? <PupilsSection /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <>
+        
+        {page === 'Alumnes i famílies' ? <PupilsSection /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Entrevistes' ? <InterviewsSection /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
@@ -1774,7 +1832,7 @@ export default function App() {
           </div>
           <section className="card"><h3>Expedients recents</h3><p>Registres ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia', 'I3', '07/11/2026', 'Visita pendent'], ['Exemple: Família Soler', '1r ESO', '06/11/2026', 'Primer contacte'], ['Exemple: Família Pujol', '1r Primària', '05/11/2026', 'Preinscripció']].map(r => <div key={r[0]}>{r.map(c => <span key={c}>{c}</span>)}</div>)}</div></section>
         </> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
-        <footer>CRM Admissions · Entorn inicial de desenvolupament</footer>
+        <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
       </article>
     </main>
   </div>;
