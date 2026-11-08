@@ -217,6 +217,7 @@ function PupilsSection() {
   const [interviewsLoading, setInterviewsLoading] = useState(false);
   const [interviewsError, setInterviewsError] = useState('');
   const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
+  const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
   const [savingInterview, setSavingInterview] = useState(false);
   const [interviewFormError, setInterviewFormError] = useState('');
   const [interviewDate, setInterviewDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
@@ -656,39 +657,77 @@ function PupilsSection() {
     setInterviewsLoading(false);
   }
 
+  function toLocalDateTimeValue(value: string | null) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function startEditingInterview(interview: InterviewRecord) {
+    setEditingInterviewId(interview.id);
+    setShowInterviewFormFor(interview.admission_id);
+    setInterviewDate(toLocalDateTimeValue(interview.interview_date));
+    setInterviewer(interview.interviewer || '');
+    setInterviewObservations(interview.observations || '');
+    setInterviewPrimary(interview.is_primary);
+    setInterviewFormError('');
+  }
+
+  function resetInterviewForm() {
+    setEditingInterviewId(null);
+    setInterviewDate(() => {
+      const now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      return now.toISOString().slice(0, 16);
+    });
+    setInterviewer('');
+    setInterviewObservations('');
+    setInterviewPrimary(false);
+    setInterviewFormError('');
+    setShowInterviewFormFor(null);
+  }
+
   async function handleCreateInterview(event: FormEvent, admissionId: string) {
     event.preventDefault();
     if (!supabase) return;
     setSavingInterview(true);
     setInterviewFormError('');
+
     if (interviewPrimary) {
-      const { error: clearError } = await supabase
+      let clearQuery = supabase
         .from('interviews')
         .update({ is_primary: false })
         .eq('admission_id', admissionId)
         .eq('is_primary', true);
+      if (editingInterviewId) clearQuery = clearQuery.neq('id', editingInterviewId);
+      const { error: clearError } = await clearQuery;
       if (clearError) {
         setInterviewFormError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
         setSavingInterview(false);
         return;
       }
     }
-    const { error: insertError } = await supabase.from('interviews').insert({
-      admission_id: admissionId,
+
+    const interviewData = {
       interview_date: interviewDate ? new Date(interviewDate).toISOString() : null,
       is_primary: interviewPrimary,
       interviewer: interviewer.trim() || null,
       observations: interviewObservations.trim() || null,
-    });
-    if (insertError) {
-      setInterviewFormError('No s’ha pogut desar l’entrevista: ' + insertError.message);
+    };
+
+    const result = editingInterviewId
+      ? await supabase.from('interviews').update(interviewData).eq('id', editingInterviewId).eq('admission_id', admissionId)
+      : await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
+
+    if (result.error) {
+      setInterviewFormError((editingInterviewId ? 'No s’han pogut desar els canvis: ' : 'No s’ha pogut desar l’entrevista: ') + result.error.message);
       setSavingInterview(false);
       return;
     }
-    setInterviewer('');
-    setInterviewObservations('');
-    setInterviewPrimary(false);
-    setShowInterviewFormFor(null);
+
+    resetInterviewForm();
     await loadInterviews(admissions.map(admission => admission.id));
     setSavingInterview(false);
   }
@@ -700,6 +739,7 @@ function PupilsSection() {
     setInterviews([]);
     setInterviewsError('');
     setShowInterviewFormFor(null);
+    setEditingInterviewId(null);
     setAdmissionsError('');
     if (!supabase) return;
     setAdmissionsLoading(true);
@@ -1187,12 +1227,15 @@ function PupilsSection() {
                               <div><small>Entrevistador/a</small><b>{item.interviewer || 'No indicat'}</b></div>
                               <div><small>Tipus</small><b>{item.is_primary ? 'Entrevista principal' : 'Entrevista addicional'}</b></div>
                               {item.observations && <p>{item.observations}</p>}
+                              <div className="interview-item-actions">
+                                <button className="secondary" type="button" onClick={() => startEditingInterview(item)} disabled={savingInterview}>Editar entrevista</button>
+                              </div>
                             </div>
                           ))}</div>
                       )}
                       {showInterviewFormFor === admission.id && (
                         <form className="admission-form interview-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
-                          <p>Registrar una entrevista vinculada a <b>{admission.academic_year_name}</b> · <b>{admission.course_name}</b>.</p>
+                          <p>{editingInterviewId ? 'Editar entrevista' : 'Registrar una entrevista'} vinculada a <b>{admission.academic_year_name}</b> · <b>{admission.course_name}</b>.</p>
                           <div className="admission-form-grid">
                             <label>Data i hora
                               <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
@@ -1207,8 +1250,8 @@ function PupilsSection() {
                           <label className="guardian-primary-check"><input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} /> Marcar com a entrevista principal</label>
                           {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
                           <div className="pupil-form-actions">
-                            <button className="secondary" type="button" onClick={() => { setShowInterviewFormFor(null); setInterviewFormError(''); }}>Cancel·lar</button>
-                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista'}</button>
+                            <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : editingInterviewId ? 'Desar canvis' : 'Desar entrevista'}</button>
                           </div>
                         </form>
                       )}
