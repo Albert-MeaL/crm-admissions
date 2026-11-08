@@ -1632,7 +1632,7 @@ function PlacesSection({ role }: { role: string }) {
               <td>{offer?.places_ordinary ?? '—'} <small>({c.byType.ORDINARIA})</small></td>
               <td><b>{offer ? total : '—'}</b></td>
               <td>{c.open}</td><td>{c.pre}</td><td>{c.enrolled}</td>
-              <td className="places-actions">{isAdmin ? <><button className="secondary" onClick={() => startEdit(course.id)}>Editar</button>{offer && <button className="secondary" onClick={() => void convertUnusedPlaces(course.id)} disabled={saving}>Convertir A/B</button>}</> : <span>Consulta</span>}</td>
+              <td className="places-actions">{isAdmin ? <><button type="button" className="secondary" onClick={() => startEdit(course.id)} aria-label={`Editar oferta de ${course.course_name}`}>{editingCourse === course.id ? 'Editant…' : 'Editar'}</button>{offer && <button className="secondary" onClick={() => void convertUnusedPlaces(course.id)} disabled={saving}>Convertir A/B</button>}</> : <span>Consulta</span>}</td>
             </tr>;
           })}</tbody>
         </table>
