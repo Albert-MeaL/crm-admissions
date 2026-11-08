@@ -139,6 +139,23 @@ type AdmissionDetail = {
   stage: string;
 };
 
+type AcademicYearOption = { id: string; name: string; is_active: boolean };
+type CourseOfferingOption = { id: string; academic_year_id: string; course_name: string; stage: string };
+
+const admissionStatuses = [
+  'Nou contacte',
+  'Primer contacte',
+  'Informació enviada',
+  'Visita pendent',
+  'Visita realitzada',
+  'Seguiment',
+  'Preinscripció',
+  'Matrícula formalitzada',
+  'No interessat',
+  'Procés aturat',
+  'Sense resposta',
+];
+
 function PupilsSection() {
   const [pupils, setPupils] = useState<Pupil[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,6 +173,67 @@ function PupilsSection() {
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
   const [admissionsError, setAdmissionsError] = useState('');
+  const [showAdmissionForm, setShowAdmissionForm] = useState(false);
+  const [savingAdmission, setSavingAdmission] = useState(false);
+  const [admissionFormError, setAdmissionFormError] = useState('');
+  const [academicYears, setAcademicYears] = useState<AcademicYearOption[]>([]);
+  const [courseOfferings, setCourseOfferings] = useState<CourseOfferingOption[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [selectedAcademicYearId, setSelectedAcademicYearId] = useState('');
+  const [selectedCourseOfferingId, setSelectedCourseOfferingId] = useState('');
+  const [newAdmissionStatus, setNewAdmissionStatus] = useState('Nou contacte');
+  const [firstContactDate, setFirstContactDate] = useState(() => {
+    const today = new Date();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${today.getFullYear()}-${month}-${day}`;
+  });
+
+  async function loadAdmissionCatalog() {
+    if (!supabase) return;
+    setCatalogLoading(true);
+    setCatalogError('');
+    const { data: yearRows, error: yearError } = await supabase
+      .from('academic_years')
+      .select('id, name, is_active')
+      .eq('is_active', true)
+      .order('start_date', { ascending: false });
+
+    if (yearError) {
+      setCatalogError('No s’han pogut carregar els cursos acadèmics: ' + yearError.message);
+      setCatalogLoading(false);
+      return;
+    }
+
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    setAcademicYears(yearOptions);
+    if (yearOptions.length === 0) {
+      setCourseOfferings([]);
+      setCatalogError('No hi ha cap curs acadèmic actiu. Activa un curs acadèmic a Supabase abans de crear expedients.');
+      setCatalogLoading(false);
+      return;
+    }
+
+    const yearIds = yearOptions.map(year => year.id);
+    const { data: offeringRows, error: offeringError } = await supabase
+      .from('course_offerings')
+      .select('id, academic_year_id, course_name, stage')
+      .in('academic_year_id', yearIds)
+      .order('course_name', { ascending: true });
+
+    if (offeringError) {
+      setCatalogError('No s’han pogut carregar els cursos sol·licitables: ' + offeringError.message);
+      setCatalogLoading(false);
+      return;
+    }
+
+    const offeringOptions = (offeringRows ?? []) as CourseOfferingOption[];
+    setCourseOfferings(offeringOptions);
+    setSelectedAcademicYearId(current => current && yearIds.includes(current) ? current : yearOptions[0].id);
+    setSelectedCourseOfferingId('');
+    setCatalogLoading(false);
+  }
 
   async function openPupilProfile(pupil: Pupil) {
     setSelectedPupil(pupil);
@@ -216,6 +294,42 @@ function PupilsSection() {
       };
     }));
     setAdmissionsLoading(false);
+  }
+
+  async function handleCreateAdmission(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    if (!selectedAcademicYearId || !selectedCourseOfferingId) {
+      setAdmissionFormError('Selecciona el curs acadèmic i el curs sol·licitat.');
+      return;
+    }
+    setSavingAdmission(true);
+    setAdmissionFormError('');
+
+    const { error: insertError } = await supabase.from('admissions').insert({
+      pupil_id: selectedPupil.id,
+      academic_year_id: selectedAcademicYearId,
+      course_offering_id: selectedCourseOfferingId,
+      status: newAdmissionStatus,
+      first_contact_date: firstContactDate || null,
+    });
+
+    if (insertError) {
+      const message = insertError.message.toLowerCase();
+      setAdmissionFormError(
+        message.includes('duplicate') || message.includes('unique')
+          ? 'Aquest alumne ja té un expedient per al curs acadèmic seleccionat.'
+          : 'No s’ha pogut crear l’expedient: ' + insertError.message
+      );
+      setSavingAdmission(false);
+      return;
+    }
+
+    setShowAdmissionForm(false);
+    setSelectedCourseOfferingId('');
+    setNewAdmissionStatus('Nou contacte');
+    await openPupilProfile(selectedPupil);
+    setSavingAdmission(false);
   }
 
   async function loadPupils() {
@@ -338,7 +452,58 @@ function PupilsSection() {
             <div className="pupil-profile-notes"><small>Observacions</small><p>{selectedPupil.notes || 'Encara no hi ha observacions.'}</p></div>
           </div>
           <div className="pupil-admissions">
-            <h4> cursos sol·licitats i expedients</h4>
+            <div className="pupil-admissions-heading">
+              <h4>Cursos sol·licitats i expedients</h4>
+              <button className="primary" type="button" onClick={() => {
+                setShowAdmissionForm(value => !value);
+                setAdmissionFormError('');
+                if (!showAdmissionForm) void loadAdmissionCatalog();
+              }}>
+                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nou expedient'}
+              </button>
+            </div>
+            {showAdmissionForm && (
+              <form className="admission-form" onSubmit={handleCreateAdmission}>
+                <p>Nou expedient per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
+                {catalogLoading ? <p className="pupils-status">Carregant cursos disponibles…</p> : catalogError ? (
+                  <div className="auth-error" role="alert">{catalogError}</div>
+                ) : (
+                  <div className="admission-form-grid">
+                    <label>Curs acadèmic *
+                      <select required value={selectedAcademicYearId} onChange={event => {
+                        setSelectedAcademicYearId(event.target.value);
+                        setSelectedCourseOfferingId('');
+                      }}>
+                        {academicYears.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}
+                      </select>
+                    </label>
+                    <label>Curs sol·licitat *
+                      <select required value={selectedCourseOfferingId} onChange={event => setSelectedCourseOfferingId(event.target.value)}>
+                        <option value="">Selecciona un curs</option>
+                        {courseOfferings.filter(offering => offering.academic_year_id === selectedAcademicYearId).map(offering => (
+                          <option key={offering.id} value={offering.id}>{offering.course_name} · {offering.stage}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Estat inicial *
+                      <select required value={newAdmissionStatus} onChange={event => setNewAdmissionStatus(event.target.value)}>
+                        {admissionStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+                      </select>
+                    </label>
+                    <label>Data del primer contacte *
+                      <input type="date" required value={firstContactDate} onChange={event => setFirstContactDate(event.target.value)} />
+                    </label>
+                  </div>
+                )}
+                {admissionFormError && <div className="auth-error" role="alert">{admissionFormError}</div>}
+                <div className="pupil-form-actions">
+                  <button className="secondary" type="button" onClick={() => { setShowAdmissionForm(false); setAdmissionFormError(''); }}>Cancel·lar</button>
+                  <button className="primary" type="submit" disabled={savingAdmission || catalogLoading || Boolean(catalogError) || courseOfferings.filter(offering => offering.academic_year_id === selectedAcademicYearId).length === 0}>
+                    {savingAdmission ? 'Desant…' : 'Crear expedient'}
+                  </button>
+                </div>
+              </form>
+            )}
             {admissionsLoading ? <p className="pupils-status">Carregant expedients…</p> :
               admissionsError ? <div className="auth-error" role="alert">{admissionsError}</div> :
               admissions.length === 0 ? <p>Aquest alumne encara no té cap expedient d’admissió associat.</p> :

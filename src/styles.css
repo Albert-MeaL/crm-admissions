@@ -82,3 +82,15 @@
   .pupil-profile-header { flex-direction:column; }
   .pupil-profile-header .secondary { align-self:flex-start; }
 }
+
+
+/* Formulari de creació d'expedients */
+.pupil-admissions-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.pupil-admissions-heading h4 { margin:0; }
+.admission-form { border:1px solid #dfe8e2; background:#f8fbf9; border-radius:10px; padding:18px; margin:12px 0 18px; }
+.admission-form>p { margin:0 0 16px; color:#52635a; font-size:13px; }
+.admission-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.admission-form-grid label { display:flex; flex-direction:column; gap:7px; color:#52635a; font-size:12px; }
+.admission-form-grid input,.admission-form-grid select { width:100%; min-width:0; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
+.admission-form-grid input:focus,.admission-form-grid select:focus { outline:2px solid #a9cbb5; border-color:#6b9e82; }
+@media(max-width:650px) { .admission-form-grid { grid-template-columns:1fr; } .pupil-admissions-heading { align-items:flex-start; flex-direction:column; } }
