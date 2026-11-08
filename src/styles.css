@@ -229,3 +229,27 @@
 .place-category.cat-ordinary { background:#eaf3ed; color:#34704b; }
 @media(max-width:800px) { .places-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px) { .places-toolbar { align-items:stretch; flex-direction:column; } .places-toolbar label,.places-toolbar select { width:100%; } .places-edit-grid { grid-template-columns:1fr; } .places-roster .pupils-toolbar { display:flex; } .places-roster input { min-width:100%; width:100%; } }
+
+
+/* VCS Admissions — identitat corporativa Vedruna Carme Sabadell */
+:root { --vcs-burgundy:#872434; --vcs-stone:#d7d2cb; --vcs-pink:#ed0050; --vcs-ink:#302b2b; --vcs-line:#e5e0dc; }
+body { background:#f5f3f0; color:var(--vcs-ink); }
+.sidebar { background:var(--vcs-burgundy) !important; color:#fff; }
+.nav.active { background:var(--vcs-stone) !important; color:var(--vcs-burgundy) !important; }
+.primary { background:var(--vcs-burgundy) !important; border-color:var(--vcs-burgundy) !important; color:#fff !important; }
+.primary:hover { background:#6f1d2b !important; }
+.auth-kicker,.heading small { color:var(--vcs-burgundy) !important; }
+.auth-mark { background:var(--vcs-stone) !important; color:var(--vcs-burgundy) !important; }
+.auth-logo { display:block; width:170px; max-height:125px; object-fit:contain; margin:0 auto 20px; }
+.brand-logo { width:42px; height:42px; object-fit:contain; background:#fff; border-radius:8px; padding:3px; }
+.brand { align-items:center; }
+.card,.pupil-profile,.pupil-form { border-color:var(--vcs-line); }
+.global-interviews { min-width:0; }
+.course-filter { display:flex; align-items:center; gap:10px; color:#665d5a; font-size:12px; }
+.course-filter select { border:1px solid var(--vcs-line); background:#fff; border-radius:8px; padding:10px 12px; color:var(--vcs-ink); }
+.interview-stats .card { margin-bottom:0; }
+.interview-stats .card h2 { color:var(--vcs-burgundy); }
+.global-interviews-table { min-width:1050px; }
+.global-interviews-table th { white-space:nowrap; }
+.interview-observations { max-width:260px; white-space:normal; }
+@media(max-width:650px) { .course-filter { width:100%; align-items:stretch; flex-direction:column; } .course-filter select { width:100%; } }
