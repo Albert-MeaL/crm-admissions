@@ -193,3 +193,39 @@
 .activity-description { grid-column:1/-1; display:flex; flex-direction:column; gap:7px; color:#52635a; font-size:12px; }
 .activity-description textarea { width:100%; min-height:76px; resize:vertical; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
 @media(max-width:650px) { .activity-entry-heading { align-items:flex-start; flex-direction:column; } }
+
+
+/* Gestió de l'oferta de places i llistats per curs */
+.places-section { display:grid; gap:18px; }
+.places-toolbar { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.places-toolbar h3,.places-roster h3 { margin:0 0 6px; color:#26372f; font-size:16px; }
+.places-toolbar p,.places-roster p { margin:0; color:#718096; font-size:12px; }
+.places-toolbar label { display:flex; flex-direction:column; gap:6px; margin:0; color:#52635a; font-size:12px; letter-spacing:0; }
+.places-toolbar select,.places-edit-grid input,.places-roster input { border:1px solid #dfe7e2; border-radius:7px; padding:10px 12px; background:white; color:#26372f; font:inherit; font-size:13px; min-width:170px; }
+.places-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.places-summary>div { padding:16px; background:#fff; border:1px solid #e5ece7; border-radius:10px; display:flex; flex-direction:column; gap:8px; }
+.places-summary small { color:#718096; font-size:11px; }
+.places-summary strong { color:#263b31; font-size:25px; }
+.places-table-wrap { overflow-x:auto; background:#fff; border:1px solid #e5ece7; border-radius:10px; }
+.places-table { width:100%; border-collapse:collapse; text-align:left; min-width:850px; font-size:12px; }
+.places-table th { padding:12px 10px; background:#f7faf8; color:#718096; font-size:10px; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.places-table td { padding:12px 10px; border-top:1px solid #edf1ee; color:#35483e; vertical-align:middle; }
+.places-table tr.selected td { background:#f5faf6; }
+.places-table td small { display:block; color:#89958e; font-size:10px; margin-top:3px; }
+.places-course-link { border:0; padding:0; background:none; color:#285b40; font:inherit; font-weight:750; cursor:pointer; }
+.places-course-link:hover { text-decoration:underline; }
+.places-actions { display:flex; gap:6px; align-items:center; }
+.places-actions .secondary { padding:6px 8px; font-size:10px; white-space:nowrap; }
+.places-edit-form { padding:18px; border:1px solid #dce8e0; border-radius:10px; background:#f8fbf9; }
+.places-edit-form h4 { margin:0 0 14px; color:#26372f; }
+.places-edit-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.places-edit-grid label { display:flex; flex-direction:column; gap:7px; margin:0; color:#52635a; font-size:12px; letter-spacing:0; }
+.places-roster { display:grid; gap:12px; }
+.places-roster .pupils-toolbar { align-items:flex-end; }
+.places-roster input { min-width:240px; }
+.place-category { display:inline-block; padding:4px 8px; border-radius:999px; background:#f0f3f1; color:#58685f; font-size:10px; font-weight:750; }
+.place-category.cat-a { background:#e8f0fb; color:#315d91; }
+.place-category.cat-b { background:#fff2dc; color:#94621e; }
+.place-category.cat-ordinary { background:#eaf3ed; color:#34704b; }
+@media(max-width:800px) { .places-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px) { .places-toolbar { align-items:stretch; flex-direction:column; } .places-toolbar label,.places-toolbar select { width:100%; } .places-edit-grid { grid-template-columns:1fr; } .places-roster .pupils-toolbar { display:flex; } .places-roster input { min-width:100%; width:100%; } }

@@ -138,6 +138,7 @@ type AdmissionDetail = {
   status: string;
   first_choice: string | null;
   second_choice: string | null;
+  place_type: string | null;
   academic_year_name: string;
   course_name: string;
   stage: string;
@@ -246,6 +247,7 @@ function PupilsSection() {
   const [selectedAcademicYearId, setSelectedAcademicYearId] = useState('');
   const [selectedCourseOfferingId, setSelectedCourseOfferingId] = useState('');
   const [newAdmissionStatus, setNewAdmissionStatus] = useState('Nou contacte');
+  const [newAdmissionPlaceType, setNewAdmissionPlaceType] = useState('ORDINARIA');
   const [firstContactDate, setFirstContactDate] = useState(() => {
     const today = new Date();
     const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -816,7 +818,7 @@ function PupilsSection() {
     setAdmissionsLoading(true);
     const { data: admissionRows, error: admissionError } = await supabase
       .from('admissions')
-      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type')
       .eq('pupil_id', pupil.id)
       .order('created_at', { ascending: false });
 
@@ -887,6 +889,7 @@ function PupilsSection() {
       academic_year_id: selectedAcademicYearId,
       course_offering_id: selectedCourseOfferingId,
       status: newAdmissionStatus,
+      place_type: newAdmissionPlaceType,
       first_contact_date: firstContactDate || null,
     });
 
@@ -904,6 +907,7 @@ function PupilsSection() {
     setShowAdmissionForm(false);
     setSelectedCourseOfferingId('');
     setNewAdmissionStatus('Nou contacte');
+    setNewAdmissionPlaceType('ORDINARIA');
     await openPupilProfile(selectedPupil);
     setSavingAdmission(false);
   }
@@ -1255,6 +1259,13 @@ function PupilsSection() {
                         {admissionStatuses.map(status => <option key={status} value={status}>{status}</option>)}
                       </select>
                     </label>
+                    <label>Categoria de plaça *
+                      <select required value={newAdmissionPlaceType} onChange={event => setNewAdmissionPlaceType(event.target.value)}>
+                        <option value="A">Tipus A</option>
+                        <option value="B">Tipus B</option>
+                        <option value="ORDINARIA">Ordinària</option>
+                      </select>
+                    </label>
                     <label>Data del primer contacte *
                       <input type="date" required value={firstContactDate} onChange={event => setFirstContactDate(event.target.value)} />
                     </label>
@@ -1279,6 +1290,7 @@ function PupilsSection() {
                       <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
                       <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
                       <div><small>Estat</small><b>{admission.status}</b></div>
+                      <div><small>Categoria de plaça</small><b>{admission.place_type || 'Sense classificar'}</b></div>
                       {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
                     </div>
                     <div className="interviews-panel">
@@ -1423,6 +1435,234 @@ function PupilsSection() {
   );
 }
 
+
+type PlaceOffer = {
+  id: string;
+  academic_year_id: string;
+  course_offering_id: string;
+  places_a: number;
+  places_b: number;
+  places_ordinary: number;
+};
+
+type PlaceAdmission = {
+  id: string;
+  pupil_id: string;
+  course_offering_id: string | null;
+  status: string;
+  place_type: string | null;
+  pre_registration_date: string | null;
+  enrollment_date: string | null;
+};
+
+type PlacePupil = { id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null };
+
+function PlacesSection({ role }: { role: string }) {
+  const [years, setYears] = useState<AcademicYearOption[]>([]);
+  const [yearId, setYearId] = useState('');
+  const [offerings, setOfferings] = useState<CourseOfferingOption[]>([]);
+  const [offers, setOffers] = useState<PlaceOffer[]>([]);
+  const [admissions, setAdmissions] = useState<PlaceAdmission[]>([]);
+  const [pupils, setPupils] = useState<PlacePupil[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [editingCourse, setEditingCourse] = useState<string | null>(null);
+  const [placesA, setPlacesA] = useState('0');
+  const [placesB, setPlacesB] = useState('0');
+  const [placesOrdinary, setPlacesOrdinary] = useState('0');
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const isAdmin = role === 'admin';
+
+  async function loadData(requestedYearId?: string) {
+    if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
+    setLoading(true); setError(''); setMessage('');
+    const { data: yearRows, error: yearError } = await supabase.from('academic_years')
+      .select('id, name, is_active').order('start_date', { ascending: false });
+    if (yearError) { setError('No s’han pogut carregar els cursos acadèmics: ' + yearError.message); setLoading(false); return; }
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    setYears(yearOptions);
+    const activeYear = yearOptions.find(y => y.is_active) || yearOptions[0];
+    const currentYearId = requestedYearId && yearOptions.some(y => y.id === requestedYearId) ? requestedYearId : (yearId && yearOptions.some(y => y.id === yearId) ? yearId : (activeYear?.id || ''));
+    setYearId(currentYearId);
+    if (!currentYearId) { setOfferings([]); setOffers([]); setAdmissions([]); setPupils([]); setLoading(false); return; }
+
+    const [{ data: offeringRows, error: offeringError }, { data: offerRows, error: offerError }, { data: admissionRows, error: admissionError }] = await Promise.all([
+      supabase.from('course_offerings').select('id, academic_year_id, course_name, stage')
+        .eq('academic_year_id', currentYearId).order('course_name', { ascending: true }),
+      supabase.from('course_place_offers').select('id, academic_year_id, course_offering_id, places_a, places_b, places_ordinary')
+        .eq('academic_year_id', currentYearId),
+      supabase.from('admissions').select('id, pupil_id, course_offering_id, status, place_type, pre_registration_date, enrollment_date')
+        .eq('academic_year_id', currentYearId)
+    ]);
+    if (offeringError || offerError || admissionError) {
+      setError('No s’han pogut carregar les dades de places: ' + (offeringError?.message || offerError?.message || admissionError?.message));
+      setLoading(false); return;
+    }
+    const admissionRowsTyped = (admissionRows ?? []) as PlaceAdmission[];
+    const pupilIds = [...new Set(admissionRowsTyped.map(a => a.pupil_id))];
+    let pupilRows: PlacePupil[] = [];
+    if (pupilIds.length) {
+      const { data, error: pupilError } = await supabase.from('pupils')
+        .select('id, first_name, last_name, birth_date, current_school').in('id', pupilIds);
+      if (pupilError) { setError('No s’han pogut carregar els alumnes dels expedients: ' + pupilError.message); setLoading(false); return; }
+      pupilRows = (data ?? []) as PlacePupil[];
+    }
+    setOfferings((offeringRows ?? []) as CourseOfferingOption[]);
+    setOffers((offerRows ?? []) as PlaceOffer[]);
+    setAdmissions(admissionRowsTyped);
+    setPupils(pupilRows);
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadData(); }, []);
+
+  function countsFor(courseId: string) {
+    const rows = admissions.filter(a => a.course_offering_id === courseId);
+    const formal = rows.filter(a => a.status === 'Preinscripció' || a.status === 'Matrícula formalitzada' || Boolean(a.pre_registration_date) || Boolean(a.enrollment_date));
+    return {
+      open: rows.length - formal.length,
+      pre: formal.length,
+      enrolled: formal.filter(a => a.status === 'Matrícula formalitzada' || Boolean(a.enrollment_date)).length,
+      byType: {
+        A: formal.filter(a => a.place_type === 'A').length,
+        B: formal.filter(a => a.place_type === 'B').length,
+        ORDINARIA: formal.filter(a => a.place_type === 'ORDINARIA').length,
+      }
+    };
+  }
+
+  function startEdit(courseId: string) {
+    const offer = offers.find(o => o.course_offering_id === courseId);
+    setEditingCourse(courseId);
+    setPlacesA(String(offer?.places_a ?? 0));
+    setPlacesB(String(offer?.places_b ?? 0));
+    setPlacesOrdinary(String(offer?.places_ordinary ?? 0));
+    setError(''); setMessage('');
+  }
+
+  async function saveOffer(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !editingCourse) return;
+    const a = Number(placesA), b = Number(placesB), ordinary = Number(placesOrdinary);
+    if (![a,b,ordinary].every(n => Number.isInteger(n) && n >= 0)) { setError('Introdueix nombres enters iguals o superiors a zero.'); return; }
+    const counts = countsFor(editingCourse);
+    if (a < counts.byType.A || b < counts.byType.B || ordinary < counts.byType.ORDINARIA) {
+      setError('No pots reduir una categoria per sota de les preinscripcions formalitzades que ja té assignades.');
+      return;
+    }
+    setSaving(true); setError(''); setMessage('');
+    const existing = offers.find(o => o.course_offering_id === editingCourse);
+    const payload = { academic_year_id: yearId, course_offering_id: editingCourse, places_a: a, places_b: b, places_ordinary: ordinary };
+    const result = existing
+      ? await supabase.from('course_place_offers').update(payload).eq('id', existing.id)
+      : await supabase.from('course_place_offers').insert(payload);
+    if (result.error) { setError('No s’ha pogut desar l’oferta: ' + result.error.message); setSaving(false); return; }
+    setEditingCourse(null); setMessage('Oferta de places desada. El canvi ha quedat registrat a l’historial.');
+    await loadData(); setSaving(false);
+  }
+
+  async function convertUnusedPlaces(courseId: string) {
+    if (!supabase || !isAdmin) return;
+    const offer = offers.find(o => o.course_offering_id === courseId);
+    if (!offer) { setError('Primer cal definir l’oferta de places d’aquest curs.'); return; }
+    const counts = countsFor(courseId);
+    const freeA = Math.max(0, offer.places_a - counts.byType.A);
+    const freeB = Math.max(0, offer.places_b - counts.byType.B);
+    const amount = freeA + freeB;
+    if (amount === 0) { setMessage('No hi ha places A o B disponibles per convertir.'); return; }
+    const course = offerings.find(o => o.id === courseId);
+    const confirmed = window.confirm(`Convertir ${amount} places no ocupades (${freeA} A i ${freeB} B) a places ordinàries per a ${course?.course_name}? Aquesta operació quedarà registrada a l’historial.`);
+    if (!confirmed) return;
+    setSaving(true); setError(''); setMessage('');
+    const { error: updateError } = await supabase.from('course_place_offers').update({
+      places_a: offer.places_a - freeA,
+      places_b: offer.places_b - freeB,
+      places_ordinary: offer.places_ordinary + amount
+    }).eq('id', offer.id);
+    if (updateError) setError('No s’ha pogut convertir les places: ' + updateError.message);
+    else setMessage(`Conversió registrada: ${amount} places passen a ordinàries.`);
+    await loadData(); setSaving(false);
+  }
+
+  const selectedOffer = offerings.find(o => o.id === selectedCourse);
+  const selectedAdmissions = admissions.filter(a => a.course_offering_id === selectedCourse);
+  const pupilMap = new Map(pupils.map(p => [p.id, p]));
+  const filteredAdmissions = selectedAdmissions.filter(a => {
+    const p = pupilMap.get(a.pupil_id);
+    const full = `${p?.first_name || ''} ${p?.last_name || ''}`.toLowerCase();
+    return full.includes(search.toLowerCase()) || (a.status || '').toLowerCase().includes(search.toLowerCase());
+  });
+  const totalOffered = offers.reduce((sum, o) => sum + o.places_a + o.places_b + o.places_ordinary, 0);
+  const totalFormal = admissions.filter(a => a.status === 'Preinscripció' || a.status === 'Matrícula formalitzada' || a.pre_registration_date || a.enrollment_date).length;
+
+  return <section className="places-section">
+    <div className="places-toolbar">
+      <div><h3>Oferta de places i llistats per curs</h3><p>Consulta l’oferta, la demanda i les places formalitzades de cada nivell.</p></div>
+      <label>Curs acadèmic
+        <select value={yearId} onChange={e => { setYearId(e.target.value); setSelectedCourse(''); void loadData(e.target.value); }}>
+          {years.map(y => <option key={y.id} value={y.id}>{y.name}{y.is_active ? ' · Actiu' : ''}</option>)}
+        </select>
+      </label>
+    </div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {message && <div className="auth-message" role="status">{message}</div>}
+    {loading ? <p className="pupils-status">Carregant oferta i expedients…</p> : <>
+      <div className="places-summary">
+        <div><small>Places ofertades</small><strong>{totalOffered}</strong></div>
+        <div><small>Expedients oberts</small><strong>{admissions.length - totalFormal}</strong></div>
+        <div><small>Preinscripcions formalitzades</small><strong>{totalFormal}</strong></div>
+        <div><small>Matrícules formalitzades</small><strong>{admissions.filter(a => a.status === 'Matrícula formalitzada' || a.enrollment_date).length}</strong></div>
+      </div>
+      <div className="places-table-wrap">
+        <table className="places-table">
+          <thead><tr><th>Curs</th><th>Tipus A</th><th>Tipus B</th><th>Ordinàries</th><th>Total</th><th>Expedients</th><th>Preinscrits</th><th>Matriculats</th><th>Accions</th></tr></thead>
+          <tbody>{offerings.map(course => {
+            const offer = offers.find(o => o.course_offering_id === course.id);
+            const c = countsFor(course.id);
+            const total = (offer?.places_a || 0) + (offer?.places_b || 0) + (offer?.places_ordinary || 0);
+            const isSelected = selectedCourse === course.id;
+            return <tr key={course.id} className={isSelected ? 'selected' : ''}>
+              <td><button className="places-course-link" onClick={() => setSelectedCourse(isSelected ? '' : course.id)}>{course.course_name}</button><small>{course.stage}</small></td>
+              <td>{offer?.places_a ?? '—'} <small>({c.byType.A})</small></td>
+              <td>{offer?.places_b ?? '—'} <small>({c.byType.B})</small></td>
+              <td>{offer?.places_ordinary ?? '—'} <small>({c.byType.ORDINARIA})</small></td>
+              <td><b>{offer ? total : '—'}</b></td>
+              <td>{c.open}</td><td>{c.pre}</td><td>{c.enrolled}</td>
+              <td className="places-actions">{isAdmin ? <><button className="secondary" onClick={() => startEdit(course.id)}>Editar</button>{offer && <button className="secondary" onClick={() => void convertUnusedPlaces(course.id)} disabled={saving}>Convertir A/B</button>}</> : <span>Consulta</span>}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      {editingCourse && <form className="places-edit-form" onSubmit={saveOffer}>
+        <h4>Modificar oferta · {offerings.find(o => o.id === editingCourse)?.course_name}</h4>
+        <div className="places-edit-grid">
+          <label>Places tipus A<input type="number" min="0" step="1" required value={placesA} onChange={e => setPlacesA(e.target.value)} /></label>
+          <label>Places tipus B<input type="number" min="0" step="1" required value={placesB} onChange={e => setPlacesB(e.target.value)} /></label>
+          <label>Places ordinàries<input type="number" min="0" step="1" required value={placesOrdinary} onChange={e => setPlacesOrdinary(e.target.value)} /></label>
+        </div>
+        <div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => setEditingCourse(null)}>Cancel·lar</button><button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar oferta'}</button></div>
+      </form>}
+      {selectedCourse && <section className="places-roster">
+        <div className="pupils-toolbar"><div><h3>Llistat de {selectedOffer?.course_name || offerings.find(o => o.id === selectedCourse)?.course_name} · {selectedOffer?.stage || offerings.find(o => o.id === selectedCourse)?.stage}</h3><p>Expedients del curs acadèmic seleccionat.</p></div><input aria-label="Cercar alumne o estat" placeholder="Cercar alumne o estat…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+        <div className="places-table-wrap"><table className="places-table"><thead><tr><th>Alumne/a</th><th>Data de naixement</th><th>Escola procedència</th><th>Categoria</th><th>Estat</th><th>Preinscripció</th><th>Matrícula</th></tr></thead>
+          <tbody>{filteredAdmissions.map(a => { const p = pupilMap.get(a.pupil_id); return <tr key={a.id}>
+            <td>{p ? `${p.first_name} ${p.last_name}` : 'Alumne no trobat'}</td>
+            <td>{p?.birth_date ? new Date(p.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+            <td>{p?.current_school || '—'}</td><td><span className={`place-category ${a.place_type === 'A' ? 'cat-a' : a.place_type === 'B' ? 'cat-b' : a.place_type === 'ORDINARIA' ? 'cat-ordinary' : ''}`}>{a.place_type || 'Sense classificar'}</span></td>
+            <td>{a.status}</td><td>{a.pre_registration_date ? new Date(a.pre_registration_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td><td>{a.enrollment_date ? new Date(a.enrollment_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+          </tr>; })}</tbody></table>
+          {filteredAdmissions.length === 0 && <p className="pupils-empty">No hi ha expedients que coincideixin amb la cerca.</p>}
+        </div>
+      </section>}
+    </>}
+  </section>;
+}
+
+
 export default function App() {
   const [page, setPage] = useState('Tauler');
   const [open, setOpen] = useState(false);
@@ -1525,7 +1765,7 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
         <div className="warning"><AlertCircle size={18} /><div><b>Entorn de prova</b><p>Has iniciat sessió correctament. Les estadístiques i els expedients que es mostren encara són exemples; aquesta versió encara no desa ni consulta expedients reals.</p></div></div>
-        {page === 'Alumnes i famílies' ? <PupilsSection /> : page === 'Tauler' ? <>
+        {page === 'Alumnes i famílies' ? <PupilsSection /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
