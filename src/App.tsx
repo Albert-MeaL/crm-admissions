@@ -1,3 +1,233 @@
-import {useState} from 'react'; import {LayoutDashboard,Users,ClipboardList,CalendarDays,GraduationCap,BarChart3,Settings,Search,Plus,Download,AlertCircle,Menu,X} from 'lucide-react'; import {supabaseConfigured} from './lib';
-const items=[['Tauler',LayoutDashboard],['Alumnes i famílies',Users],['Expedients',ClipboardList],['Entrevistes',CalendarDays],['Oferta de places',GraduationCap],['Informes',BarChart3]] as const;
-export default function App(){const [page,setPage]=useState('Tauler');const [open,setOpen]=useState(false);return <div className="shell"><aside className={open?'sidebar open':'sidebar'}><div className="brand"><div className="mark">✦</div><div><b>CRM Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={()=>setOpen(false)}><X/></button></div><div className="school">● Centre educatiu <span>⌄</span></div><label>GESTIÓ</label>{items.map(([name,Icon])=><button key={name} className={page===name?'nav active':'nav'} onClick={()=>{setPage(name);setOpen(false)}}><Icon size={18}/>{name}</button>)}<div className="bottom"><button className="nav"><Settings size={18}/>Configuració</button><div className="user"><i>AD</i><div><b>Administrador</b><small>Equip d'admissions</small></div></div></div></aside>{open&&<button className="scrim" onClick={()=>setOpen(false)}/>}<main><header><button className="hamb" onClick={()=>setOpen(true)}><Menu/></button><span>CRM Admissions　/　<b>{page}</b></span><Search size={18}/></header><article><div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15}/> Exportar</button> <button className="primary"><Plus size={16}/> Nou expedient</button></div></div>{!supabaseConfigured&&<div className="warning"><AlertCircle size={18}/><div><b>Mode de demostració</b><p>Les dades són exemples ficticis. Encara no hi ha connexió amb la base de dades.</p></div></div>}{page==='Tauler'?<><div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Actualitzat avui</span></div><div className="stats">{[['Expedients oberts','58','+12%'],['Visites realitzades','23','+8%'],['Preinscripcions','21','+5%'],['Matrícules formalitzades','16','+3']] .map(x=><section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div><div className="columns"><section className="card"><h3>Estat dels expedients</h3><p>Distribució per fase del procés</p>{[['Nou contacte',18],['Primer contacte',12],['Visita pendent',8],['Visita realitzada',15],['Preinscripció',21],['Matrícula formalitzada',16]].map(([s,n])=><div className="stage" key={s}><span>{s}</span><div><i style={{width:(Number(n)/21*100)+'%'}}/></div><b>{n}</b></div>)}</section><section className="card"><h3>Seguiments pendents</h3><p>Accions que requereixen atenció</p>{[['Contactar famílies','3 expedients sense resposta'],['Preparar visites','Visites pendents de confirmar'],['Revisar preinscripcions','Documentació pendent']].map(x=><div className="todo" key={x[0]}><b>{x[0]}</b><small>{x[1]}</small></div>)}</section></div><section className="card"><h3>Expedients recents</h3><p>Exemples ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia','I3','07/11/2026','Visita pendent'],['Exemple: Família Soler','1r ESO','06/11/2026','Primer contacte'],['Exemple: Família Pujol','1r Primària','05/11/2026','Preinscripció']].map(r=><div key={r[0]}>{r.map(c=><span key={c}>{c}</span>)}</div>)}</div></section></>:<section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb Supabase en els passos següents.</p><button className="secondary" onClick={()=>setPage('Tauler')}>Tornar al tauler</button></section>}<footer>CRM Admissions · Entorn inicial de desenvolupament</footer></article></main></div>}
+import { FormEvent, useEffect, useState } from 'react';
+import {
+  LayoutDashboard, Users, ClipboardList, CalendarDays, GraduationCap,
+  BarChart3, Settings, Search, Plus, Download, AlertCircle, Menu, X, LogOut
+} from 'lucide-react';
+import { supabase, supabaseConfigured } from './lib';
+import type { Session } from '@supabase/supabase-js';
+
+const items = [
+  ['Tauler', LayoutDashboard],
+  ['Alumnes i famílies', Users],
+  ['Expedients', ClipboardList],
+  ['Entrevistes', CalendarDays],
+  ['Oferta de places', GraduationCap],
+  ['Informes', BarChart3],
+] as const;
+
+type AccessState = 'checking' | 'signed-out' | 'authorized' | 'denied' | 'unconfigured';
+
+function LoginScreen({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [resetMode, setResetMode] = useState(false);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      if (resetMode) {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (resetError) throw resetError;
+        setMessage('Si el compte existeix, rebràs un correu per restablir la contrasenya.');
+      } else {
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) throw signInError;
+        if (data.session) onSignedIn(data.session);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No s’ha pogut completar l’operació.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={handleSubmit}>
+        <div className="auth-mark">✦</div>
+        <div className="auth-kicker">GESTIÓ ESCOLAR</div>
+        <h1>CRM Admissions</h1>
+        <p className="auth-intro">{resetMode ? 'Et farem arribar un enllaç per restablir la contrasenya.' : 'Inicia sessió amb el compte que t’ha autoritzat el centre.'}</p>
+        <label htmlFor="email">Correu electrònic</label>
+        <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
+        {!resetMode && <>
+          <label htmlFor="password">Contrasenya</label>
+          <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
+        </>}
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        {message && <div className="auth-message" role="status">{message}</div>}
+        <button className="primary auth-submit" type="submit" disabled={busy}>
+          {busy ? 'Un moment…' : resetMode ? 'Enviar enllaç' : 'Iniciar sessió'}
+        </button>
+        <button className="auth-link" type="button" onClick={() => { setResetMode(!resetMode); setError(''); setMessage(''); }}>
+          {resetMode ? 'Tornar a l’inici de sessió' : 'He oblidat la contrasenya'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No s’ha pogut actualitzar la contrasenya.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={handleSubmit}>
+        <div className="auth-mark">✦</div>
+        <div className="auth-kicker">CRM ADMISSIONS</div>
+        <h1>Nova contrasenya</h1>
+        <p className="auth-intro">Tria una contrasenya nova per al teu compte.</p>
+        <label htmlFor="new-password">Contrasenya nova</label>
+        <input id="new-password" type="password" minLength={8} autoComplete="new-password" required value={password} onChange={e => setPassword(e.target.value)} />
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? 'Desant…' : 'Desar contrasenya'}</button>
+      </form>
+    </div>
+  );
+}
+
+export default function App() {
+  const [page, setPage] = useState('Tauler');
+  const [open, setOpen] = useState(false);
+  const [access, setAccess] = useState<AccessState>(supabaseConfigured ? 'checking' : 'unconfigured');
+  const [session, setSession] = useState<Session | null>(null);
+  const [role, setRole] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAccess('unconfigured');
+      return;
+    }
+
+    let mounted = true;
+
+    const checkAuthorization = async (currentSession: Session | null) => {
+      if (!mounted) return;
+      setSession(currentSession);
+      setAuthError('');
+      if (!currentSession) {
+        setRole('');
+        setAccess('signed-out');
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('app_users')
+        .select('role, active')
+        .eq('user_id', currentSession.user.id)
+        .maybeSingle();
+
+      if (!mounted) return;
+      if (error || !data || data.active !== true) {
+        setRole('');
+        setAccess('denied');
+        setAuthError(error?.message || 'Aquest compte no està autoritzat per utilitzar el CRM. Contacta amb l’administrador.');
+        await supabase.auth.signOut();
+        return;
+      }
+      setRole(data.role);
+      setAccess('authorized');
+    };
+
+    supabase.auth.getSession().then(({ data }) => checkAuthorization(data.session));
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, currentSession) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+      if (event === 'SIGNED_OUT') setPasswordRecovery(false);
+      void checkAuthorization(currentSession);
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setSession(null);
+    setRole('');
+    setAccess('signed-out');
+  }
+
+  if (access === 'unconfigured') {
+    return <div className="auth-shell"><div className="auth-card"><h1>CRM Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
+  }
+  if (access === 'checking') {
+    return <div className="auth-shell"><div className="auth-card"><h1>CRM Admissions</h1><p className="auth-intro">Comprovant l’accés…</p></div></div>;
+  }
+  if (passwordRecovery && session) {
+    return <PasswordRecoveryScreen onDone={() => { setPasswordRecovery(false); setAuthError('Contrasenya actualitzada correctament.'); }} />;
+  }
+  if (access !== 'authorized' || !session) {
+    return <div>
+      {access === 'denied' && authError && <div className="access-notice">{authError}</div>}
+      <LoginScreen onSignedIn={currentSession => { setSession(currentSession); setAccess('checking'); }} />
+    </div>;
+  }
+
+  return <div className="shell">
+    <aside className={open ? 'sidebar open' : 'sidebar'}>
+      <div className="brand"><div className="mark">✦</div><div><b>CRM Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
+      <div className="school">● Centre educatiu <span>⌄</span></div>
+      <label>GESTIÓ</label>
+      {items.map(([name, Icon]) => <button key={name} className={page === name ? 'nav active' : 'nav'} onClick={() => { setPage(name); setOpen(false); }}><Icon size={18} />{name}</button>)}
+      <div className="bottom">
+        <button className="nav"><Settings size={18} />Configuració</button>
+        <div className="user"><i>AD</i><div><b>{session.user.email}</b><small>{role === 'admin' ? 'Administrador' : 'Equip d’admissions'}</small></div></div>
+        <button className="nav signout" onClick={handleSignOut}><LogOut size={18} />Tancar sessió</button>
+      </div>
+    </aside>
+    {open && <button className="scrim" onClick={() => setOpen(false)} />}
+    <main>
+      <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>CRM Admissions　/　<b>{page}</b></span><Search size={18} /></header>
+      <article>
+        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
+        <div className="warning"><AlertCircle size={18} /><div><b>Entorn de prova</b><p>Has iniciat sessió correctament. Les estadístiques i els expedients que es mostren encara són exemples; aquesta versió encara no desa ni consulta expedients reals.</p></div></div>
+        {page === 'Tauler' ? <>
+          <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
+          <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
+          <div className="columns">
+            <section className="card"><h3>Estat dels expedients</h3><p>Distribució d’exemple per fase del procés</p>{[['Nou contacte', 18], ['Primer contacte', 12], ['Visita pendent', 8], ['Visita realitzada', 15], ['Preinscripció', 21], ['Matrícula formalitzada', 16]].map(([s, n]) => <div className="stage" key={s}><span>{s}</span><div><i style={{ width: (Number(n) / 21 * 100) + '%' }} /></div><b>{n}</b></div>)}</section>
+            <section className="card"><h3>Seguiments pendents</h3><p>Exemples d’accions que requereixen atenció</p>{[['Contactar famílies', '3 expedients sense resposta'], ['Preparar visites', 'Visites pendents de confirmar'], ['Revisar preinscripcions', 'Documentació pendent']].map(x => <div className="todo" key={x[0]}><b>{x[0]}</b><small>{x[1]}</small></div>)}</section>
+          </div>
+          <section className="card"><h3>Expedients recents</h3><p>Registres ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia', 'I3', '07/11/2026', 'Visita pendent'], ['Exemple: Família Soler', '1r ESO', '06/11/2026', 'Primer contacte'], ['Exemple: Família Pujol', '1r Primària', '05/11/2026', 'Preinscripció']].map(r => <div key={r[0]}>{r.map(c => <span key={c}>{c}</span>)}</div>)}</div></section>
+        </> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
+        <footer>CRM Admissions · Entorn inicial de desenvolupament</footer>
+      </article>
+    </main>
+  </div>;
+}
