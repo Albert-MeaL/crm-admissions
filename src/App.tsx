@@ -204,6 +204,7 @@ function PupilsSection() {
   const [guardianPrimary, setGuardianPrimary] = useState(false);
   const [savingGuardian, setSavingGuardian] = useState(false);
   const [guardianFormError, setGuardianFormError] = useState('');
+  const [editingGuardianId, setEditingGuardianId] = useState<string | null>(null);
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
@@ -349,6 +350,102 @@ function PupilsSection() {
       setResidenceMessage('Dades de residència desades correctament.');
     }
     setSavingResidence(false);
+  }
+
+  async function handleUpdateGuardian(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil || !editingGuardianId) return;
+    if (!guardianFirstName.trim()) {
+      setGuardianFormError('El nom del progenitor o tutor és obligatori.');
+      return;
+    }
+    setSavingGuardian(true);
+    setGuardianFormError('');
+
+    const { error: updateError } = await supabase
+      .from('guardians')
+      .update({
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+      })
+      .eq('id', editingGuardianId);
+
+    if (updateError) {
+      setGuardianFormError('No s’han pogut actualitzar les dades del contacte: ' + updateError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    if (guardianPrimary) {
+      const { error: clearPrimaryError } = await supabase
+        .from('pupil_guardians')
+        .update({ is_primary: false })
+        .eq('pupil_id', selectedPupil.id)
+        .eq('is_primary', true);
+      if (clearPrimaryError) {
+        setGuardianFormError('Les dades s’han actualitzat, però no s’ha pogut canviar el contacte principal: ' + clearPrimaryError.message);
+        setSavingGuardian(false);
+        return;
+      }
+    }
+
+    const { error: linkUpdateError } = await supabase
+      .from('pupil_guardians')
+      .update({ is_primary: guardianPrimary })
+      .eq('pupil_id', selectedPupil.id)
+      .eq('guardian_id', editingGuardianId);
+
+    if (linkUpdateError) {
+      setGuardianFormError('Les dades s’han actualitzat, però no s’ha pogut actualitzar la vinculació: ' + linkUpdateError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    setGuardians(current => current.map(guardian => ({
+      ...guardian,
+      ...(guardian.id === editingGuardianId ? {
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+        is_primary: guardianPrimary,
+      } : {}),
+      ...(guardianPrimary && guardian.id !== editingGuardianId ? { is_primary: false } : {}),
+    })));
+    setEditingGuardianId(null);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setGuardianFormError('');
+    setSavingGuardian(false);
+  }
+
+  function startEditingGuardian(guardian: GuardianRecord) {
+    setEditingGuardianId(guardian.id);
+    setGuardianFirstName(guardian.first_name);
+    setGuardianLastName(guardian.last_name || '');
+    setGuardianRelationship(guardian.relationship || 'Tutor/a legal');
+    setGuardianPhone(guardian.phone || '');
+    setGuardianEmail(guardian.email || '');
+    setGuardianPrimary(guardian.is_primary);
+    setGuardianFormError('');
+    setShowGuardianForm(false);
+  }
+
+  function cancelEditingGuardian() {
+    setEditingGuardianId(null);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setGuardianFormError('');
   }
 
   async function handleAddGuardian(event: FormEvent) {
@@ -721,6 +818,42 @@ function PupilsSection() {
                         <div><small>{guardian.relationship || 'Tutor legal'}{guardian.is_primary ? ' · Contacte principal' : ''}</small><b>{guardian.first_name} {guardian.last_name || ''}</b></div>
                         <div><small>Telèfon</small><b>{guardian.phone || 'No indicat'}</b></div>
                         <div><small>Correu electrònic</small><b>{guardian.email || 'No indicat'}</b></div>
+                        <div className="pupil-guardian-actions">
+                          <button className="secondary" type="button" onClick={() => startEditingGuardian(guardian)}>Editar contacte</button>
+                        </div>
+                        {editingGuardianId === guardian.id && (
+                          <form className="pupil-form guardian-form guardian-edit-form" onSubmit={handleUpdateGuardian}>
+                            <h4>Editar contacte familiar</h4>
+                            <div className="pupil-form-grid">
+                              <label>Relació amb l’infant *
+                                <select value={guardianRelationship} onChange={event => setGuardianRelationship(event.target.value)}>
+                                  <option>Mare</option><option>Pare</option><option>Tutor/a legal</option><option>Altres</option>
+                                </select>
+                              </label>
+                              <label>Nom *
+                                <input required maxLength={100} value={guardianFirstName} onChange={event => setGuardianFirstName(event.target.value)} />
+                              </label>
+                              <label>Cognoms
+                                <input maxLength={150} value={guardianLastName} onChange={event => setGuardianLastName(event.target.value)} />
+                              </label>
+                              <label>Telèfon mòbil
+                                <input type="tel" maxLength={30} value={guardianPhone} onChange={event => setGuardianPhone(event.target.value)} />
+                              </label>
+                              <label>Correu electrònic
+                                <input type="email" maxLength={254} value={guardianEmail} onChange={event => setGuardianEmail(event.target.value)} />
+                              </label>
+                            </div>
+                            <label className="guardian-primary-check">
+                              <input type="checkbox" checked={guardianPrimary} onChange={event => setGuardianPrimary(event.target.checked)} />
+                              Contacte principal d’aquest alumne
+                            </label>
+                            {guardianFormError && <div className="auth-error" role="alert">{guardianFormError}</div>}
+                            <div className="pupil-form-actions">
+                              <button className="secondary" type="button" onClick={cancelEditingGuardian}>Cancel·lar</button>
+                              <button className="primary" type="submit" disabled={savingGuardian}>{savingGuardian ? 'Desant…' : 'Desar canvis'}</button>
+                            </div>
+                          </form>
+                        )}
                       </div>
                     ))}
                   </div>

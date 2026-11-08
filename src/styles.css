@@ -115,3 +115,13 @@
 @media(max-width:700px) {
   .pupil-guardian-item { grid-template-columns:1fr; }
 }
+
+
+/* Edició de contactes familiars */
+.pupil-guardian-actions { display:flex; align-items:center; justify-content:flex-start; }
+.pupil-guardian-actions .secondary { padding:7px 11px; font-size:12px; }
+.guardian-edit-form { grid-column:1/-1; width:100%; margin-top:10px; }
+.pupil-guardian-item { align-items:start; }
+@media(max-width:650px) {
+  .pupil-guardian-actions { grid-column:1/-1; }
+}
