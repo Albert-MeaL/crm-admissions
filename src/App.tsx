@@ -205,6 +205,10 @@ function PupilsSection() {
   const [savingGuardian, setSavingGuardian] = useState(false);
   const [guardianFormError, setGuardianFormError] = useState('');
   const [editingGuardianId, setEditingGuardianId] = useState<string | null>(null);
+  const [siblingSearch, setSiblingSearch] = useState('');
+  const [linkingSiblingId, setLinkingSiblingId] = useState<string | null>(null);
+  const [siblingMessage, setSiblingMessage] = useState('');
+  const [siblingError, setSiblingError] = useState('');
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
@@ -329,6 +333,74 @@ function PupilsSection() {
       }
     }
     setFamilyLoading(false);
+  }
+
+  async function handleLinkSibling(sibling: Pupil) {
+    if (!supabase || !selectedPupil || !familyRecord) {
+      setSiblingError('Primer cal tenir una família creada i vinculada a aquest alumne.');
+      return;
+    }
+    if (sibling.id === selectedPupil.id) return;
+    if (sibling.family_id && sibling.family_id !== familyRecord.id) {
+      setSiblingError('Aquest alumne ja està vinculat a una altra família. Cal revisar-ho abans de canviar la vinculació.');
+      return;
+    }
+
+    setLinkingSiblingId(sibling.id);
+    setSiblingError('');
+    setSiblingMessage('');
+
+    if (!sibling.family_id) {
+      const { error: familyLinkError } = await supabase
+        .from('pupils')
+        .update({ family_id: familyRecord.id })
+        .eq('id', sibling.id)
+        .is('family_id', null);
+      if (familyLinkError) {
+        setSiblingError('No s’ha pogut vincular el germà o germana a la família: ' + familyLinkError.message);
+        setLinkingSiblingId(null);
+        return;
+      }
+    }
+
+    const { data: existingLinks, error: existingLinksError } = await supabase
+      .from('pupil_guardians')
+      .select('guardian_id, is_primary')
+      .eq('pupil_id', sibling.id);
+    if (existingLinksError) {
+      setSiblingError('La família s’ha vinculat, però no s’han pogut consultar els contactes del germà o germana: ' + existingLinksError.message);
+      setLinkingSiblingId(null);
+      return;
+    }
+
+    const currentLinks = (existingLinks ?? []) as Array<{ guardian_id: string; is_primary: boolean }>;
+    const linkedGuardianIds = new Set(currentLinks.map(link => link.guardian_id));
+    const hasPrimary = currentLinks.some(link => link.is_primary);
+    const preferredPrimaryId = guardians.find(guardian => guardian.is_primary)?.id || guardians[0]?.id || null;
+    const newLinks = guardians
+      .filter(guardian => !linkedGuardianIds.has(guardian.id))
+      .map(guardian => ({
+        pupil_id: sibling.id,
+        guardian_id: guardian.id,
+        is_primary: !hasPrimary && guardian.id === preferredPrimaryId,
+      }));
+
+    if (newLinks.length) {
+      const { error: insertLinksError } = await supabase
+        .from('pupil_guardians')
+        .insert(newLinks);
+      if (insertLinksError) {
+        setSiblingError('La família s’ha vinculat, però no s’han pogut compartir tots els contactes: ' + insertLinksError.message);
+        setLinkingSiblingId(null);
+        return;
+      }
+    }
+
+    const updatedSibling = { ...sibling, family_id: familyRecord.id };
+    setPupils(current => current.map(pupil => pupil.id === sibling.id ? updatedSibling : pupil));
+    setSiblingSearch('');
+    setSiblingMessage(`${sibling.first_name} ${sibling.last_name} s’ha vinculat a ${familyRecord.family_name}. Els contactes familiars compartits ja estan disponibles a la seva fitxa.`);
+    setLinkingSiblingId(null);
   }
 
   async function handleSaveResidence(event: FormEvent) {
@@ -895,6 +967,68 @@ function PupilsSection() {
                   <button className="primary" type="submit" disabled={savingGuardian}>{savingGuardian ? 'Desant…' : 'Desar contacte'}</button>
                 </div>
               </form>
+            )}
+          </div>
+
+          <div className="pupil-family-section pupil-siblings-section">
+            <div className="pupil-admissions-heading">
+              <h4>Germans i família compartida</h4>
+            </div>
+            {!familyRecord ? (
+              <p className="pupils-status">Per vincular germans, primer cal crear la família afegint almenys un contacte familiar.</p>
+            ) : (
+              <>
+                <p className="pupil-siblings-intro">Els alumnes vinculats a aquesta família comparteixen les dades dels contactes familiars, però mantenen fitxes i expedients independents.</p>
+                <div className="pupil-siblings-list">
+                  {pupils.filter(pupil => pupil.id !== selectedPupil.id && pupil.family_id === familyRecord.id).length === 0 ? (
+                    <p className="pupils-status">Encara no hi ha cap altre alumne vinculat a aquesta família.</p>
+                  ) : (
+                    pupils.filter(pupil => pupil.id !== selectedPupil.id && pupil.family_id === familyRecord.id).map(sibling => (
+                      <div className="pupil-sibling-item" key={sibling.id}>
+                        <div><b>{sibling.first_name} {sibling.last_name}</b><small>{sibling.birth_date ? new Date(sibling.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : 'Data de naixement no indicada'}</small></div>
+                        <span>Família compartida</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <label className="pupil-sibling-search">Cercar un alumne existent per vincular-lo
+                  <input
+                    value={siblingSearch}
+                    onChange={event => { setSiblingSearch(event.target.value); setSiblingError(''); setSiblingMessage(''); }}
+                    placeholder="Escriu el nom o els cognoms…"
+                  />
+                </label>
+                {siblingSearch.trim() && (
+                  <div className="pupil-sibling-candidates">
+                    {pupils.filter(pupil =>
+                      pupil.id !== selectedPupil.id &&
+                      (pupil.family_id === null || pupil.family_id === familyRecord.id) &&
+                      `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(siblingSearch.trim().toLocaleLowerCase('ca'))
+                    ).length === 0 ? (
+                      <p className="pupils-status">No s’han trobat alumnes disponibles. Els alumnes vinculats a una altra família no es mostren per evitar canvis accidentals.</p>
+                    ) : (
+                      pupils.filter(pupil =>
+                        pupil.id !== selectedPupil.id &&
+                        (pupil.family_id === null || pupil.family_id === familyRecord.id) &&
+                        `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(siblingSearch.trim().toLocaleLowerCase('ca'))
+                      ).map(sibling => (
+                        <div className="pupil-sibling-candidate" key={sibling.id}>
+                          <span>{sibling.first_name} {sibling.last_name}</span>
+                          {sibling.family_id === familyRecord.id ? (
+                            <small>Ja forma part d’aquesta família</small>
+                          ) : (
+                            <button className="secondary" type="button" disabled={linkingSiblingId === sibling.id} onClick={() => void handleLinkSibling(sibling)}>
+                              {linkingSiblingId === sibling.id ? 'Vinculant…' : 'Vincular com a germà/ana'}
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+                {siblingError && <div className="auth-error" role="alert">{siblingError}</div>}
+                {siblingMessage && <p className="pupil-sibling-success">{siblingMessage}</p>}
+              </>
             )}
           </div>
 
