@@ -54,3 +54,31 @@
 /* Camp d'observacions del formulari d'alumnes */
 .pupil-notes-field { grid-column: 1 / -1; }
 .pupil-notes-field textarea { width: 100%; min-height: 88px; resize: vertical; font: inherit; padding: 10px 12px; border: 1px solid var(--border, #d9dee7); border-radius: 8px; background: var(--surface, #fff); color: inherit; }
+
+
+/* Fitxa individual i expedients associats */
+.pupil-name-link { border:0; padding:0; background:transparent; color:#285b40; font:inherit; font-weight:700; cursor:pointer; text-align:left; }
+.pupil-name-link:hover { text-decoration:underline; }
+.pupil-profile { border:1px solid #dce8e0; border-radius:12px; background:#fbfdfb; padding:20px; margin:18px 0 24px; }
+.pupil-profile-header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding-bottom:16px; border-bottom:1px solid #e8eee9; }
+.pupil-profile-kicker { color:#668673; font-size:10px; font-weight:800; letter-spacing:.08em; }
+.pupil-profile-header h3 { margin:5px 0 4px; color:#26372f; }
+.pupil-profile-header p { margin:0; color:#718096; font-size:12px; }
+.pupil-profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; padding:18px 0; }
+.pupil-profile-grid>div { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.pupil-profile-grid small,.pupil-admission-item small { color:#718096; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+.pupil-profile-grid b,.pupil-admission-item b { color:#263247; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.pupil-profile-notes { grid-column:1/-1; }
+.pupil-profile-notes p { margin:0; color:#354456; font-size:13px; line-height:1.6; white-space:pre-wrap; }
+.pupil-admissions { border-top:1px solid #e8eee9; padding:16px 0; }
+.pupil-admissions h4 { margin:0 0 12px; color:#26372f; font-size:14px; }
+.pupil-admissions>p { color:#718096; font-size:13px; }
+.pupil-admission-list { display:grid; gap:10px; }
+.pupil-admission-item { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:14px; border:1px solid #e5ece7; border-radius:9px; background:#fff; }
+.pupil-admission-item>div { display:flex; flex-direction:column; gap:5px; }
+.pupil-profile-footer { border-top:1px solid #e8eee9; padding-top:13px; color:#718096; font-size:11px; line-height:1.5; }
+@media(max-width:650px) {
+  .pupil-profile-grid,.pupil-admission-item { grid-template-columns:1fr; }
+  .pupil-profile-header { flex-direction:column; }
+  .pupil-profile-header .secondary { align-self:flex-start; }
+}

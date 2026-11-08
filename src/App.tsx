@@ -124,6 +124,19 @@ type Pupil = {
   last_name: string;
   birth_date: string | null;
   current_school: string | null;
+  notes: string | null;
+};
+
+type AdmissionDetail = {
+  id: string;
+  academic_year_id: string;
+  course_offering_id: string | null;
+  status: string;
+  first_choice: string | null;
+  second_choice: string | null;
+  academic_year_name: string;
+  course_name: string;
+  stage: string;
 };
 
 function PupilsSection() {
@@ -139,6 +152,65 @@ function PupilsSection() {
   const [birthDate, setBirthDate] = useState('');
   const [currentSchool, setCurrentSchool] = useState('');
   const [notes, setNotes] = useState('');
+  const [selectedPupil, setSelectedPupil] = useState<Pupil | null>(null);
+  const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
+  const [admissionsLoading, setAdmissionsLoading] = useState(false);
+  const [admissionsError, setAdmissionsError] = useState('');
+
+  async function openPupilProfile(pupil: Pupil) {
+    setSelectedPupil(pupil);
+    setAdmissions([]);
+    setAdmissionsError('');
+    if (!supabase) return;
+    setAdmissionsLoading(true);
+    const { data: admissionRows, error: admissionError } = await supabase
+      .from('admissions')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice')
+      .eq('pupil_id', pupil.id)
+      .order('created_at', { ascending: false });
+
+    if (admissionError) {
+      setAdmissionsError('No s’han pogut consultar els expedients: ' + admissionError.message);
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const rows = admissionRows ?? [];
+    if (rows.length === 0) {
+      setAdmissions([]);
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const yearIds = [...new Set(rows.map(row => row.academic_year_id))];
+    const offeringIds = [...new Set(rows.map(row => row.course_offering_id).filter((id): id is string => Boolean(id)))];
+
+    const [{ data: years, error: yearsError }, { data: offerings, error: offeringsError }] = await Promise.all([
+      supabase.from('academic_years').select('id, name').in('id', yearIds),
+      offeringIds.length
+        ? supabase.from('course_offerings').select('id, course_name, stage').in('id', offeringIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+
+    if (yearsError || offeringsError) {
+      setAdmissionsError('No s’han pogut consultar els cursos i anys acadèmics: ' + (yearsError?.message || offeringsError?.message));
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const yearMap = new Map((years ?? []).map(year => [year.id, year.name]));
+    const offeringMap = new Map((offerings ?? []).map(offering => [offering.id, offering]));
+    setAdmissions(rows.map(row => {
+      const offering = row.course_offering_id ? offeringMap.get(row.course_offering_id) : null;
+      return {
+        ...row,
+        academic_year_name: yearMap.get(row.academic_year_id) || 'Any acadèmic no trobat',
+        course_name: offering?.course_name || row.first_choice || 'Curs pendent de concretar',
+        stage: offering?.stage || '',
+      };
+    }));
+    setAdmissionsLoading(false);
+  }
 
   async function loadPupils() {
     if (!supabase) {
@@ -150,7 +222,7 @@ function PupilsSection() {
     setError('');
     const { data, error: queryError } = await supabase
       .from('pupils')
-      .select('id, first_name, last_name, birth_date, current_school')
+      .select('id, first_name, last_name, birth_date, current_school, notes')
       .order('last_name', { ascending: true });
     if (queryError) {
       setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
@@ -242,6 +314,44 @@ function PupilsSection() {
         </form>
       )}
 
+      {selectedPupil && (
+        <section className="pupil-profile" aria-label="Fitxa individual de l’alumne">
+          <div className="pupil-profile-header">
+            <div>
+              <span className="pupil-profile-kicker">FITXA INDIVIDUAL</span>
+              <h3>{selectedPupil.first_name} {selectedPupil.last_name}</h3>
+              <p>Informació bàsica i expedients d’admissió</p>
+            </div>
+            <button className="secondary" type="button" onClick={() => setSelectedPupil(null)}>Tancar fitxa</button>
+          </div>
+          <div className="pupil-profile-grid">
+            <div><small>Nom</small><b>{selectedPupil.first_name}</b></div>
+            <div><small>Cognoms</small><b>{selectedPupil.last_name}</b></div>
+            <div><small>Data de naixement</small><b>{selectedPupil.birth_date ? new Date(selectedPupil.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : 'No indicada'}</b></div>
+            <div><small>Escola actual</small><b>{selectedPupil.current_school || 'No indicada'}</b></div>
+            <div className="pupil-profile-notes"><small>Observacions</small><p>{selectedPupil.notes || 'Encara no hi ha observacions.'}</p></div>
+          </div>
+          <div className="pupil-admissions">
+            <h4> cursos sol·licitats i expedients</h4>
+            {admissionsLoading ? <p className="pupils-status">Carregant expedients…</p> :
+              admissionsError ? <div className="auth-error" role="alert">{admissionsError}</div> :
+              admissions.length === 0 ? <p>Aquest alumne encara no té cap expedient d’admissió associat.</p> :
+              <div className="pupil-admission-list">
+                {admissions.map(admission => (
+                  <div className="pupil-admission-item" key={admission.id}>
+                    <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
+                    <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
+                    <div><small>Estat</small><b>{admission.status}</b></div>
+                    {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
+                  </div>
+                ))}
+              </div>
+            }
+          </div>
+          <div className="pupil-profile-footer">Fitxa de consulta. Les dades familiars, entrevistes i edició de l’expedient s’incorporaran en fases posteriors.</div>
+        </section>
+      )}
+
       {loading ? (
         <p className="pupils-status">Carregant alumnes…</p>
       ) : error ? (
@@ -261,7 +371,7 @@ function PupilsSection() {
             <tbody>
               {filteredPupils.map(pupil => (
                 <tr key={pupil.id}>
-                  <td>{pupil.first_name} {pupil.last_name}</td>
+                  <td><button className="pupil-name-link" type="button" onClick={() => void openPupilProfile(pupil)}>{pupil.first_name} {pupil.last_name}</button></td>
                   <td>{pupil.birth_date ? new Date(pupil.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
                   <td>{pupil.current_school || '—'}</td>
                 </tr>
