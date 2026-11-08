@@ -131,37 +131,61 @@ function PupilsSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [currentSchool, setCurrentSchool] = useState('');
 
-  useEffect(() => {
+  async function loadPupils() {
     if (!supabase) {
       setError('No hi ha connexió configurada amb Supabase.');
       setLoading(false);
       return;
     }
-    const client = supabase;
-    let active = true;
-
-    async function loadPupils() {
-      setLoading(true);
-      setError('');
-      const { data, error: queryError } = await client
-        .from('pupils')
-        .select('id, first_name, last_name, birth_date, current_school')
-        .order('last_name', { ascending: true });
-
-      if (!active) return;
-      if (queryError) {
-        setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
-        setPupils([]);
-      } else {
-        setPupils((data ?? []) as Pupil[]);
-      }
-      setLoading(false);
+    setLoading(true);
+    setError('');
+    const { data, error: queryError } = await supabase
+      .from('pupils')
+      .select('id, first_name, last_name, birth_date, current_school')
+      .order('last_name', { ascending: true });
+    if (queryError) {
+      setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
+      setPupils([]);
+    } else {
+      setPupils((data ?? []) as Pupil[]);
     }
+    setLoading(false);
+  }
 
-    void loadPupils();
-    return () => { active = false; };
-  }, []);
+  useEffect(() => { void loadPupils(); }, []);
+
+  async function handleCreatePupil(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSaving(true);
+    setFormError('');
+    const newPupil = {
+      first_name: firstName.trim(),
+      last_name: lastName.trim(),
+      birth_date: birthDate || null,
+      current_school: currentSchool.trim() || null,
+    };
+    const { error: insertError } = await supabase.from('pupils').insert(newPupil);
+    if (insertError) {
+      setFormError('No s’ha pogut desar l’alumne: ' + insertError.message);
+    } else {
+      setFirstName('');
+      setLastName('');
+      setBirthDate('');
+      setCurrentSchool('');
+      setShowForm(false);
+      await loadPupils();
+    }
+    setSaving(false);
+  }
 
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
   const filteredPupils = pupils.filter(pupil =>
@@ -173,18 +197,44 @@ function PupilsSection() {
       <div className="pupils-toolbar">
         <div>
           <h3>Alumnes registrats</h3>
-          <p>Consulta de dades connectada amb Supabase. En aquesta primera versió només es poden consultar.</p>
+          <p>Consulta i alta inicial d’alumnes a Supabase. Encara no es poden editar ni eliminar registres.</p>
         </div>
-        <div className="pupils-search">
-          <Search size={17} />
-          <input
-            aria-label="Cercar alumne"
-            placeholder="Cercar per nom o cognoms…"
-            value={searchTerm}
-            onChange={event => setSearchTerm(event.target.value)}
-          />
+        <div className="pupils-actions">
+          <div className="pupils-search">
+            <Search size={17} />
+            <input aria-label="Cercar alumne" placeholder="Cercar per nom o cognoms…" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
+          </div>
+          <button className="primary" type="button" onClick={() => { setShowForm(!showForm); setFormError(''); }}>
+            <Plus size={16} /> {showForm ? 'Tancar formulari' : 'Nou alumne'}
+          </button>
         </div>
       </div>
+
+      {showForm && (
+        <form className="pupil-form" onSubmit={handleCreatePupil}>
+          <h3>Donar d’alta un alumne de prova</h3>
+          <p>En aquesta primera alta no vincularem encara cap família. Ho farem en el pas següent.</p>
+          <div className="pupil-form-grid">
+            <label>Nom *
+              <input required maxLength={100} value={firstName} onChange={event => setFirstName(event.target.value)} />
+            </label>
+            <label>Cognoms *
+              <input required maxLength={150} value={lastName} onChange={event => setLastName(event.target.value)} />
+            </label>
+            <label>Data de naixement
+              <input type="date" value={birthDate} onChange={event => setBirthDate(event.target.value)} />
+            </label>
+            <label>Escola actual
+              <input maxLength={200} value={currentSchool} onChange={event => setCurrentSchool(event.target.value)} />
+            </label>
+          </div>
+          {formError && <div className="auth-error" role="alert">{formError}</div>}
+          <div className="pupil-form-actions">
+            <button className="secondary" type="button" onClick={() => { setShowForm(false); setFormError(''); }}>Cancel·lar</button>
+            <button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar alumne'}</button>
+          </div>
+        </form>
+      )}
 
       {loading ? (
         <p className="pupils-status">Carregant alumnes…</p>
@@ -195,19 +245,13 @@ function PupilsSection() {
           <Users size={28} />
           <b>{pupils.length === 0 ? 'Encara no hi ha alumnes registrats' : 'No s’han trobat alumnes'}</b>
           <p>{pupils.length === 0
-            ? 'La connexió amb Supabase funciona, però la taula pupils és buida. Quan fem la importació, els alumnes apareixeran aquí.'
+            ? 'La taula pupils és buida. Pots crear un registre fictici per comprovar el funcionament del formulari.'
             : 'Prova de cercar amb un altre nom o cognom.'}</p>
         </div>
       ) : (
         <div className="pupils-table-wrap">
           <table className="pupils-table">
-            <thead>
-              <tr>
-                <th>Nom i cognoms</th>
-                <th>Data de naixement</th>
-                <th>Escola actual</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Nom i cognoms</th><th>Data de naixement</th><th>Escola actual</th></tr></thead>
             <tbody>
               {filteredPupils.map(pupil => (
                 <tr key={pupil.id}>
