@@ -94,3 +94,24 @@
 .admission-form-grid input,.admission-form-grid select { width:100%; min-width:0; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
 .admission-form-grid input:focus,.admission-form-grid select:focus { outline:2px solid #a9cbb5; border-color:#6b9e82; }
 @media(max-width:650px) { .admission-form-grid { grid-template-columns:1fr; } .pupil-admissions-heading { align-items:flex-start; flex-direction:column; } }
+
+
+/* Residència, famílies i tutors */
+.pupil-family-section { margin:20px 0; padding:18px; border:1px solid #e3eae5; border-radius:12px; background:#fff; }
+.pupil-family-form { margin-top:12px; }
+.pupil-family-name { max-width:420px; margin:12px 0; }
+.pupil-family-name label, .guardian-form>label { display:flex; flex-direction:column; gap:6px; color:#536477; font-size:12px; font-weight:700; }
+.pupil-family-name input, .guardian-form input, .guardian-form select { margin-top:5px; }
+.pupil-family-name small { display:block; color:#668673; margin-top:5px; font-size:11px; }
+.pupil-guardian-list { display:grid; gap:10px; margin:14px 0; }
+.pupil-guardian-item { display:grid; grid-template-columns:1.1fr 1fr 1.3fr; gap:14px; padding:14px; border:1px solid #e8eee9; border-radius:9px; background:#fbfdfb; }
+.pupil-guardian-item>div { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.pupil-guardian-item small { color:#718096; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+.pupil-guardian-item b { color:#263247; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.guardian-form { margin-top:14px; }
+.guardian-form h4 { margin:0 0 14px; }
+.guardian-primary-check { display:flex; align-items:center; gap:8px; margin-top:14px; color:#536477; font-size:12px; }
+.guardian-primary-check input { width:auto; }
+@media(max-width:700px) {
+  .pupil-guardian-item { grid-template-columns:1fr; }
+}

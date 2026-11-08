@@ -125,6 +125,10 @@ type Pupil = {
   birth_date: string | null;
   current_school: string | null;
   notes: string | null;
+  family_id: string | null;
+  address: string | null;
+  postal_code: string | null;
+  city: string | null;
 };
 
 type AdmissionDetail = {
@@ -141,6 +145,17 @@ type AdmissionDetail = {
 
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
 type CourseOfferingOption = { id: string; academic_year_id: string; course_name: string; stage: string };
+
+type FamilyRecord = { id: string; family_name: string };
+type GuardianRecord = {
+  id: string;
+  first_name: string;
+  last_name: string | null;
+  relationship: string | null;
+  phone: string | null;
+  email: string | null;
+  is_primary: boolean;
+};
 
 const admissionStatuses = [
   'Nou contacte',
@@ -170,6 +185,26 @@ function PupilsSection() {
   const [currentSchool, setCurrentSchool] = useState('');
   const [notes, setNotes] = useState('');
   const [selectedPupil, setSelectedPupil] = useState<Pupil | null>(null);
+  const [familyRecord, setFamilyRecord] = useState<FamilyRecord | null>(null);
+  const [guardians, setGuardians] = useState<GuardianRecord[]>([]);
+  const [familyLoading, setFamilyLoading] = useState(false);
+  const [familyError, setFamilyError] = useState('');
+  const [familyName, setFamilyName] = useState('');
+  const [address, setAddress] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [city, setCity] = useState('');
+  const [savingResidence, setSavingResidence] = useState(false);
+  const [residenceMessage, setResidenceMessage] = useState('');
+  const [showGuardianForm, setShowGuardianForm] = useState(false);
+  const [guardianFirstName, setGuardianFirstName] = useState('');
+  const [guardianLastName, setGuardianLastName] = useState('');
+  const [guardianRelationship, setGuardianRelationship] = useState('Mare');
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
+  const [guardianPrimary, setGuardianPrimary] = useState(false);
+  const [savingGuardian, setSavingGuardian] = useState(false);
+  const [guardianFormError, setGuardianFormError] = useState('');
+
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
   const [admissionsError, setAdmissionsError] = useState('');
@@ -235,8 +270,196 @@ function PupilsSection() {
     setCatalogLoading(false);
   }
 
+  async function loadFamilyData(pupil: Pupil) {
+    if (!supabase) return;
+    setFamilyLoading(true);
+    setFamilyError('');
+    setResidenceMessage('');
+    setAddress(pupil.address || '');
+    setPostalCode(pupil.postal_code || '');
+    setCity(pupil.city || '');
+    setFamilyRecord(null);
+    setGuardians([]);
+    setFamilyName(`Família ${pupil.last_name}`.trim());
+
+    if (pupil.family_id) {
+      const { data: family, error: familyQueryError } = await supabase
+        .from('families')
+        .select('id, family_name')
+        .eq('id', pupil.family_id)
+        .maybeSingle();
+      if (familyQueryError) {
+        setFamilyError('No s’han pogut consultar les dades de la família: ' + familyQueryError.message);
+        setFamilyLoading(false);
+        return;
+      }
+      if (family) {
+        const familyData = family as FamilyRecord;
+        setFamilyRecord(familyData);
+        setFamilyName(familyData.family_name);
+      }
+
+      const { data: links, error: linksError } = await supabase
+        .from('pupil_guardians')
+        .select('guardian_id, is_primary')
+        .eq('pupil_id', pupil.id);
+      if (linksError) {
+        setFamilyError('No s’han pogut consultar els tutors: ' + linksError.message);
+        setFamilyLoading(false);
+        return;
+      }
+      const linkRows = (links ?? []) as Array<{ guardian_id: string; is_primary: boolean }>;
+      if (linkRows.length) {
+        const guardianIds = linkRows.map(link => link.guardian_id);
+        const { data: guardianRows, error: guardianQueryError } = await supabase
+          .from('guardians')
+          .select('id, first_name, last_name, relationship, phone, email')
+          .in('id', guardianIds);
+        if (guardianQueryError) {
+          setFamilyError('No s’han pogut consultar les dades dels tutors: ' + guardianQueryError.message);
+          setFamilyLoading(false);
+          return;
+        }
+        const guardianMap = new Map((guardianRows ?? []).map((guardian: any) => [guardian.id, guardian]));
+        setGuardians(linkRows.map(link => {
+          const guardian = guardianMap.get(link.guardian_id) as any;
+          return guardian ? { ...guardian, is_primary: link.is_primary } as GuardianRecord : null;
+        }).filter((guardian): guardian is GuardianRecord => guardian !== null));
+      }
+    }
+    setFamilyLoading(false);
+  }
+
+  async function handleSaveResidence(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    setSavingResidence(true);
+    setResidenceMessage('');
+    const { error: updateError } = await supabase.from('pupils').update({
+      address: address.trim() || null,
+      postal_code: postalCode.trim() || null,
+      city: city.trim() || null,
+    }).eq('id', selectedPupil.id);
+    if (updateError) {
+      setResidenceMessage('No s’han pogut desar les dades de residència: ' + updateError.message);
+    } else {
+      const updated = { ...selectedPupil, address: address.trim() || null, postal_code: postalCode.trim() || null, city: city.trim() || null };
+      setSelectedPupil(updated);
+      setPupils(current => current.map(pupil => pupil.id === updated.id ? updated : pupil));
+      setResidenceMessage('Dades de residència desades correctament.');
+    }
+    setSavingResidence(false);
+  }
+
+  async function handleAddGuardian(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    if (!guardianFirstName.trim()) {
+      setGuardianFormError('El nom del progenitor o tutor és obligatori.');
+      return;
+    }
+    setSavingGuardian(true);
+    setGuardianFormError('');
+
+    let activeFamily = familyRecord;
+    if (!selectedPupil.family_id) {
+      if (!familyName.trim()) {
+        setGuardianFormError('Indica el nom de la família.');
+        setSavingGuardian(false);
+        return;
+      }
+      const { data: createdFamily, error: familyInsertError } = await supabase
+        .from('families')
+        .insert({ family_name: familyName.trim() })
+        .select('id, family_name')
+        .single();
+      if (familyInsertError || !createdFamily) {
+        setGuardianFormError('No s’ha pogut crear la família: ' + (familyInsertError?.message || 'Error desconegut'));
+        setSavingGuardian(false);
+        return;
+      }
+      activeFamily = createdFamily as FamilyRecord;
+      const { error: pupilFamilyError } = await supabase
+        .from('pupils')
+        .update({ family_id: activeFamily.id })
+        .eq('id', selectedPupil.id);
+      if (pupilFamilyError) {
+        setGuardianFormError('La família s’ha creat, però no s’ha pogut vincular a l’alumne: ' + pupilFamilyError.message);
+        setSavingGuardian(false);
+        return;
+      }
+      const updatedPupil = { ...selectedPupil, family_id: activeFamily.id };
+      setSelectedPupil(updatedPupil);
+      setPupils(current => current.map(pupil => pupil.id === updatedPupil.id ? updatedPupil : pupil));
+      setFamilyRecord(activeFamily);
+    }
+
+    if (!activeFamily) {
+      setGuardianFormError('No s’ha pogut identificar la família de l’alumne.');
+      setSavingGuardian(false);
+      return;
+    }
+
+    const { data: createdGuardian, error: guardianInsertError } = await supabase
+      .from('guardians')
+      .insert({
+        family_id: activeFamily.id,
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+      })
+      .select('id, first_name, last_name, relationship, phone, email')
+      .single();
+
+    if (guardianInsertError || !createdGuardian) {
+      setGuardianFormError('No s’ha pogut desar el progenitor o tutor: ' + (guardianInsertError?.message || 'Error desconegut'));
+      setSavingGuardian(false);
+      return;
+    }
+
+    if (guardianPrimary) {
+      const { error: clearPrimaryError } = await supabase
+        .from('pupil_guardians')
+        .update({ is_primary: false })
+        .eq('pupil_id', selectedPupil.id)
+        .eq('is_primary', true);
+      if (clearPrimaryError) {
+        setGuardianFormError('El tutor s’ha creat, però no s’ha pogut actualitzar el contacte principal: ' + clearPrimaryError.message);
+        setSavingGuardian(false);
+        return;
+      }
+    }
+
+    const makePrimary = guardianPrimary || guardians.length === 0;
+    const { error: linkError } = await supabase.from('pupil_guardians').insert({
+      pupil_id: selectedPupil.id,
+      guardian_id: createdGuardian.id,
+      is_primary: makePrimary,
+    });
+    if (linkError) {
+      setGuardianFormError('El contacte s’ha creat, però no s’ha pogut vincular a l’alumne: ' + linkError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    setGuardians(current => [
+      ...current.map(guardian => makePrimary ? { ...guardian, is_primary: false } : guardian),
+      { ...(createdGuardian as Omit<GuardianRecord, 'is_primary'>), is_primary: makePrimary },
+    ]);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setShowGuardianForm(false);
+    setSavingGuardian(false);
+  }
+
   async function openPupilProfile(pupil: Pupil) {
     setSelectedPupil(pupil);
+    void loadFamilyData(pupil);
     setAdmissions([]);
     setAdmissionsError('');
     if (!supabase) return;
@@ -342,7 +565,7 @@ function PupilsSection() {
     setError('');
     const { data, error: queryError } = await supabase
       .from('pupils')
-      .select('id, first_name, last_name, birth_date, current_school, notes')
+      .select('id, first_name, last_name, birth_date, current_school, notes, family_id, address, postal_code, city')
       .order('last_name', { ascending: true });
     if (queryError) {
       setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
@@ -451,6 +674,97 @@ function PupilsSection() {
             <div><small>Escola actual</small><b>{selectedPupil.current_school || 'No indicada'}</b></div>
             <div className="pupil-profile-notes"><small>Observacions</small><p>{selectedPupil.notes || 'Encara no hi ha observacions.'}</p></div>
           </div>
+          <div className="pupil-family-section">
+            <div className="pupil-admissions-heading">
+              <h4>Residència de l’infant</h4>
+            </div>
+            <form className="pupil-form pupil-family-form" onSubmit={handleSaveResidence}>
+              <div className="pupil-form-grid">
+                <label className="pupil-notes-field">Adreça de residència
+                  <input maxLength={250} value={address} onChange={event => setAddress(event.target.value)} placeholder="Carrer i número" />
+                </label>
+                <label>Codi postal
+                  <input maxLength={12} value={postalCode} onChange={event => setPostalCode(event.target.value)} />
+                </label>
+                <label>Població
+                  <input maxLength={100} value={city} onChange={event => setCity(event.target.value)} />
+                </label>
+              </div>
+              {residenceMessage && <p className="pupils-status">{residenceMessage}</p>}
+              <div className="pupil-form-actions">
+                <button className="primary" type="submit" disabled={savingResidence}>{savingResidence ? 'Desant…' : 'Desar residència'}</button>
+              </div>
+            </form>
+          </div>
+
+          <div className="pupil-family-section">
+            <div className="pupil-admissions-heading">
+              <h4>Família i contactes</h4>
+              <button className="primary" type="button" onClick={() => { setShowGuardianForm(value => !value); setGuardianFormError(''); }}>
+                <Plus size={15} /> {showGuardianForm ? 'Tancar formulari' : 'Afegir mare, pare o tutor'}
+              </button>
+            </div>
+            {familyLoading ? <p className="pupils-status">Carregant dades familiars…</p> : familyError ? (
+              <div className="auth-error" role="alert">{familyError}</div>
+            ) : (
+              <>
+                <div className="pupil-family-name">
+                  <label>Nom de la família
+                    <input maxLength={150} value={familyName} onChange={event => setFamilyName(event.target.value)} disabled={Boolean(familyRecord)} />
+                  </label>
+                  {familyRecord && <small>Família vinculada</small>}
+                </div>
+                {guardians.length === 0 ? <p className="pupils-status">Encara no hi ha cap contacte familiar vinculat a aquest alumne.</p> : (
+                  <div className="pupil-guardian-list">
+                    {guardians.map(guardian => (
+                      <div className="pupil-guardian-item" key={guardian.id}>
+                        <div><small>{guardian.relationship || 'Tutor legal'}{guardian.is_primary ? ' · Contacte principal' : ''}</small><b>{guardian.first_name} {guardian.last_name || ''}</b></div>
+                        <div><small>Telèfon</small><b>{guardian.phone || 'No indicat'}</b></div>
+                        <div><small>Correu electrònic</small><b>{guardian.email || 'No indicat'}</b></div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            {showGuardianForm && (
+              <form className="pupil-form guardian-form" onSubmit={handleAddGuardian}>
+                <h4>Afegir contacte familiar</h4>
+                {!familyRecord && <label>Nom de la família *
+                  <input required maxLength={150} value={familyName} onChange={event => setFamilyName(event.target.value)} />
+                </label>}
+                <div className="pupil-form-grid">
+                  <label>Relació amb l’infant *
+                    <select value={guardianRelationship} onChange={event => setGuardianRelationship(event.target.value)}>
+                      <option>Mare</option><option>Pare</option><option>Tutor/a legal</option><option>Altres</option>
+                    </select>
+                  </label>
+                  <label>Nom *
+                    <input required maxLength={100} value={guardianFirstName} onChange={event => setGuardianFirstName(event.target.value)} />
+                  </label>
+                  <label>Cognoms
+                    <input maxLength={150} value={guardianLastName} onChange={event => setGuardianLastName(event.target.value)} />
+                  </label>
+                  <label>Telèfon mòbil
+                    <input type="tel" maxLength={30} value={guardianPhone} onChange={event => setGuardianPhone(event.target.value)} />
+                  </label>
+                  <label>Correu electrònic
+                    <input type="email" maxLength={254} value={guardianEmail} onChange={event => setGuardianEmail(event.target.value)} />
+                  </label>
+                </div>
+                <label className="guardian-primary-check">
+                  <input type="checkbox" checked={guardianPrimary} onChange={event => setGuardianPrimary(event.target.checked)} />
+                  Contacte principal d’aquest alumne
+                </label>
+                {guardianFormError && <div className="auth-error" role="alert">{guardianFormError}</div>}
+                <div className="pupil-form-actions">
+                  <button className="secondary" type="button" onClick={() => { setShowGuardianForm(false); setGuardianFormError(''); }}>Cancel·lar</button>
+                  <button className="primary" type="submit" disabled={savingGuardian}>{savingGuardian ? 'Desant…' : 'Desar contacte'}</button>
+                </div>
+              </form>
+            )}
+          </div>
+
           <div className="pupil-admissions">
             <div className="pupil-admissions-heading">
               <h4>Cursos sol·licitats i expedients</h4>
@@ -519,7 +833,7 @@ function PupilsSection() {
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">Fitxa de consulta. Les dades familiars, entrevistes i edició de l’expedient s’incorporaran en fases posteriors.</div>
+          <div className="pupil-profile-footer">Les dades familiars i de residència es poden consultar i actualitzar. Les entrevistes i altres funcions s’incorporaran en fases posteriors.</div>
         </section>
       )}
 
