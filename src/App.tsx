@@ -117,6 +117,114 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
+
+type Pupil = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  birth_date: string | null;
+  current_school: string | null;
+};
+
+function PupilsSection() {
+  const [pupils, setPupils] = useState<Pupil[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    if (!supabase) {
+      setError('No hi ha connexió configurada amb Supabase.');
+      setLoading(false);
+      return;
+    }
+    const client = supabase;
+    let active = true;
+
+    async function loadPupils() {
+      setLoading(true);
+      setError('');
+      const { data, error: queryError } = await client
+        .from('pupils')
+        .select('id, first_name, last_name, birth_date, current_school')
+        .order('last_name', { ascending: true });
+
+      if (!active) return;
+      if (queryError) {
+        setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
+        setPupils([]);
+      } else {
+        setPupils((data ?? []) as Pupil[]);
+      }
+      setLoading(false);
+    }
+
+    void loadPupils();
+    return () => { active = false; };
+  }, []);
+
+  const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
+  const filteredPupils = pupils.filter(pupil =>
+    `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(normalizedSearch)
+  );
+
+  return (
+    <section className="card pupils-panel">
+      <div className="pupils-toolbar">
+        <div>
+          <h3>Alumnes registrats</h3>
+          <p>Consulta de dades connectada amb Supabase. En aquesta primera versió només es poden consultar.</p>
+        </div>
+        <div className="pupils-search">
+          <Search size={17} />
+          <input
+            aria-label="Cercar alumne"
+            placeholder="Cercar per nom o cognoms…"
+            value={searchTerm}
+            onChange={event => setSearchTerm(event.target.value)}
+          />
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="pupils-status">Carregant alumnes…</p>
+      ) : error ? (
+        <div className="auth-error" role="alert">{error}</div>
+      ) : filteredPupils.length === 0 ? (
+        <div className="pupils-empty">
+          <Users size={28} />
+          <b>{pupils.length === 0 ? 'Encara no hi ha alumnes registrats' : 'No s’han trobat alumnes'}</b>
+          <p>{pupils.length === 0
+            ? 'La connexió amb Supabase funciona, però la taula pupils és buida. Quan fem la importació, els alumnes apareixeran aquí.'
+            : 'Prova de cercar amb un altre nom o cognom.'}</p>
+        </div>
+      ) : (
+        <div className="pupils-table-wrap">
+          <table className="pupils-table">
+            <thead>
+              <tr>
+                <th>Nom i cognoms</th>
+                <th>Data de naixement</th>
+                <th>Escola actual</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredPupils.map(pupil => (
+                <tr key={pupil.id}>
+                  <td>{pupil.first_name} {pupil.last_name}</td>
+                  <td>{pupil.birth_date ? new Date(pupil.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+                  <td>{pupil.current_school || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="pupils-count">{filteredPupils.length} alumnes</div>
+    </section>
+  );
+}
+
 export default function App() {
   const [page, setPage] = useState('Tauler');
   const [open, setOpen] = useState(false);
@@ -219,7 +327,7 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
         <div className="warning"><AlertCircle size={18} /><div><b>Entorn de prova</b><p>Has iniciat sessió correctament. Les estadístiques i els expedients que es mostren encara són exemples; aquesta versió encara no desa ni consulta expedients reals.</p></div></div>
-        {page === 'Tauler' ? <>
+        {page === 'Alumnes i famílies' ? <PupilsSection /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
