@@ -149,17 +149,24 @@
 .interviews-panel { border-top:1px solid #edf1ee; padding-top:13px; margin-top:4px; }
 .interviews-panel .pupil-admissions-heading { margin-bottom:10px; }
 .interviews-panel h5 { margin:0; color:#35483e; font-size:13px; }
-.interview-list { display:grid; gap:8px; }
-.interview-item { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; padding:12px; border:1px solid #e8eee9; border-radius:8px; background:#fbfdfb; }
-.interview-item>div { display:flex; flex-direction:column; gap:5px; min-width:0; }
-.interview-item small { color:#718096; font-size:10px; font-weight:700; text-transform:uppercase; }
-.interview-item b { color:#263247; font-size:12px; overflow-wrap:anywhere; }
-.interview-item p { grid-column:1/-1; margin:0; color:#536477; font-size:12px; line-height:1.55; white-space:pre-wrap; }
+.interview-list { display:grid; gap:12px; }
+.interview-card { display:grid; gap:13px; padding:16px 18px; border:1px solid #e3eae5; border-radius:12px; background:#fff; box-shadow:0 2px 7px rgba(31,55,43,.035); }
+.interview-card-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.interview-date-block { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.interview-date-block small, .interview-card-meta small, .interview-observations-view small { color:#718096; font-size:10px; font-weight:750; letter-spacing:.055em; }
+.interview-date-block strong { color:#263b31; font-size:14px; line-height:1.4; overflow-wrap:anywhere; }
+.interview-type { flex:0 0 auto; padding:5px 9px; border-radius:999px; background:#f0f3f1; color:#58685f; font-size:11px; font-weight:700; }
+.interview-type.is-primary { background:#e7f2eb; color:#276344; }
+.interview-card-meta { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.interview-card-meta>div { display:flex; flex-direction:column; gap:4px; }
+.interview-card-meta b { color:#263247; font-size:13px; overflow-wrap:anywhere; }
+.interview-observations-view { padding:11px 12px; border-radius:8px; background:#f7f9f7; }
+.interview-observations-view p { margin:5px 0 0; color:#536477; font-size:12px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 .interview-form { margin-top:12px; }
 .interview-observations { grid-column:1/-1; display:flex; flex-direction:column; gap:7px; color:#52635a; font-size:12px; }
 .interview-observations textarea { width:100%; min-height:90px; resize:vertical; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
-@media(max-width:650px) { .interview-item { grid-template-columns:1fr; } .interview-item p { grid-column:auto; } }
+@media(max-width:650px) { .interview-card { padding:13px; } .interview-card-header { align-items:flex-start; } .interview-date-block strong { font-size:13px; } }
 
 /* Accions d'edició d'entrevistes */
-.interview-item-actions { grid-column:1/-1; display:flex; justify-content:flex-end; }
-.interview-item-actions .secondary { padding:7px 11px; font-size:12px; }
+.interview-item-actions { display:flex; justify-content:flex-end; padding-top:2px; }
+.interview-edit-button { padding:6px 11px; font-size:11px; border-radius:7px; }

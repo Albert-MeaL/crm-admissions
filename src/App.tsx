@@ -1222,15 +1222,22 @@ function PupilsSection() {
                         interviews.filter(item => item.admission_id === admission.id).length === 0
                           ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest expedient.</p>
                           : <div className="interview-list">{interviews.filter(item => item.admission_id === admission.id).map(item => (
-                            <div className="interview-item" key={item.id}>
-                              <div><small>Data i hora</small><b>{item.interview_date ? new Date(item.interview_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'No indicada'}</b></div>
-                              <div><small>Entrevistador/a</small><b>{item.interviewer || 'No indicat'}</b></div>
-                              <div><small>Tipus</small><b>{item.is_primary ? 'Entrevista principal' : 'Entrevista addicional'}</b></div>
-                              {item.observations && <p>{item.observations}</p>}
-                              <div className="interview-item-actions">
-                                <button className="secondary" type="button" onClick={() => startEditingInterview(item)} disabled={savingInterview}>Editar entrevista</button>
+                            <article className="interview-card" key={item.id}>
+                              <div className="interview-card-header">
+                                <div className="interview-date-block">
+                                  <small>DATA DE L’ENTREVISTA</small>
+                                  <strong>{item.interview_date ? new Date(item.interview_date).toLocaleString('ca-ES', { dateStyle: 'full', timeStyle: 'short' }) : 'Data no indicada'}</strong>
+                                </div>
+                                <span className={`interview-type ${item.is_primary ? 'is-primary' : ''}`}>{item.is_primary ? 'Principal' : 'Addicional'}</span>
                               </div>
-                            </div>
+                              <div className="interview-card-meta">
+                                <div><small>ENTREVISTADOR/A</small><b>{item.interviewer || 'No indicat'}</b></div>
+                              </div>
+                              {item.observations && <div className="interview-observations-view"><small>OBSERVACIONS</small><p>{item.observations}</p></div>}
+                              <div className="interview-item-actions">
+                                <button className="secondary interview-edit-button" type="button" onClick={() => startEditingInterview(item)} disabled={savingInterview}>Editar</button>
+                              </div>
+                            </article>
                           ))}</div>
                       )}
                       {showInterviewFormFor === admission.id && (
