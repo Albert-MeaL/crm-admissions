@@ -199,7 +199,13 @@ function PupilsSection() {
     }
 
     const yearMap = new Map((years ?? []).map(year => [year.id, year.name]));
-    const offeringMap = new Map((offerings ?? []).map(offering => [offering.id, offering]));
+    const offeringRecords = (offerings ?? []) as Array<{
+      id: string;
+      course_name: string;
+      stage: string;
+    }>;
+    const offeringMap = new Map<string, { id: string; course_name: string; stage: string }>();
+    offeringRecords.forEach(offering => offeringMap.set(offering.id, offering));
     setAdmissions(rows.map(row => {
       const offering = row.course_offering_id ? offeringMap.get(row.course_offering_id) : null;
       return {
