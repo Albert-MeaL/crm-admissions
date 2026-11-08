@@ -142,3 +142,20 @@
 @media(max-width:600px) {
   .pupil-sibling-item, .pupil-sibling-candidate { align-items:flex-start; flex-direction:column; }
 }
+
+/* Entrevistes vinculades als expedients */
+.pupil-admission-card { border:1px solid #e5ece7; border-radius:10px; background:#fff; padding:12px; }
+.pupil-admission-card .pupil-admission-item { border:0; border-radius:0; padding:4px 2px 14px; }
+.interviews-panel { border-top:1px solid #edf1ee; padding-top:13px; margin-top:4px; }
+.interviews-panel .pupil-admissions-heading { margin-bottom:10px; }
+.interviews-panel h5 { margin:0; color:#35483e; font-size:13px; }
+.interview-list { display:grid; gap:8px; }
+.interview-item { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; padding:12px; border:1px solid #e8eee9; border-radius:8px; background:#fbfdfb; }
+.interview-item>div { display:flex; flex-direction:column; gap:5px; min-width:0; }
+.interview-item small { color:#718096; font-size:10px; font-weight:700; text-transform:uppercase; }
+.interview-item b { color:#263247; font-size:12px; overflow-wrap:anywhere; }
+.interview-item p { grid-column:1/-1; margin:0; color:#536477; font-size:12px; line-height:1.55; white-space:pre-wrap; }
+.interview-form { margin-top:12px; }
+.interview-observations { grid-column:1/-1; display:flex; flex-direction:column; gap:7px; color:#52635a; font-size:12px; }
+.interview-observations textarea { width:100%; min-height:90px; resize:vertical; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
+@media(max-width:650px) { .interview-item { grid-template-columns:1fr; } .interview-item p { grid-column:auto; } }

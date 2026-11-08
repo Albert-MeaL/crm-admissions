@@ -143,6 +143,8 @@ type AdmissionDetail = {
   stage: string;
 };
 
+type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null };
+
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
 type CourseOfferingOption = { id: string; academic_year_id: string; course_name: string; stage: string };
 
@@ -211,6 +213,16 @@ function PupilsSection() {
   const [siblingError, setSiblingError] = useState('');
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [interviewsLoading, setInterviewsLoading] = useState(false);
+  const [interviewsError, setInterviewsError] = useState('');
+  const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
+  const [savingInterview, setSavingInterview] = useState(false);
+  const [interviewFormError, setInterviewFormError] = useState('');
+  const [interviewDate, setInterviewDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
+  const [interviewer, setInterviewer] = useState('');
+  const [interviewObservations, setInterviewObservations] = useState('');
+  const [interviewPrimary, setInterviewPrimary] = useState(false);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
   const [admissionsError, setAdmissionsError] = useState('');
   const [showAdmissionForm, setShowAdmissionForm] = useState(false);
@@ -626,10 +638,68 @@ function PupilsSection() {
     setSavingGuardian(false);
   }
 
+  async function loadInterviews(admissionIds: string[]) {
+    if (!supabase || admissionIds.length === 0) { setInterviews([]); return; }
+    setInterviewsLoading(true);
+    setInterviewsError('');
+    const { data, error: queryError } = await supabase
+      .from('interviews')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .in('admission_id', admissionIds)
+      .order('interview_date', { ascending: false });
+    if (queryError) {
+      setInterviewsError('No s’han pogut consultar les entrevistes: ' + queryError.message);
+      setInterviews([]);
+    } else {
+      setInterviews((data ?? []) as InterviewRecord[]);
+    }
+    setInterviewsLoading(false);
+  }
+
+  async function handleCreateInterview(event: FormEvent, admissionId: string) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSavingInterview(true);
+    setInterviewFormError('');
+    if (interviewPrimary) {
+      const { error: clearError } = await supabase
+        .from('interviews')
+        .update({ is_primary: false })
+        .eq('admission_id', admissionId)
+        .eq('is_primary', true);
+      if (clearError) {
+        setInterviewFormError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
+        setSavingInterview(false);
+        return;
+      }
+    }
+    const { error: insertError } = await supabase.from('interviews').insert({
+      admission_id: admissionId,
+      interview_date: interviewDate ? new Date(interviewDate).toISOString() : null,
+      is_primary: interviewPrimary,
+      interviewer: interviewer.trim() || null,
+      observations: interviewObservations.trim() || null,
+    });
+    if (insertError) {
+      setInterviewFormError('No s’ha pogut desar l’entrevista: ' + insertError.message);
+      setSavingInterview(false);
+      return;
+    }
+    setInterviewer('');
+    setInterviewObservations('');
+    setInterviewPrimary(false);
+    setShowInterviewFormFor(null);
+    await loadInterviews(admissions.map(admission => admission.id));
+    setSavingInterview(false);
+  }
+
   async function openPupilProfile(pupil: Pupil) {
     setSelectedPupil(pupil);
     void loadFamilyData(pupil);
     setAdmissions([]);
+    setInterviews([]);
+    setInterviewsError('');
+    setShowInterviewFormFor(null);
     setAdmissionsError('');
     if (!supabase) return;
     setAdmissionsLoading(true);
@@ -648,6 +718,7 @@ function PupilsSection() {
     const rows = admissionRows ?? [];
     if (rows.length === 0) {
       setAdmissions([]);
+      setInterviews([]);
       setAdmissionsLoading(false);
       return;
     }
@@ -685,6 +756,7 @@ function PupilsSection() {
         stage: offering?.stage || '',
       };
     }));
+    await loadInterviews(rows.map(row => row.id));
     setAdmissionsLoading(false);
   }
 
@@ -1090,17 +1162,63 @@ function PupilsSection() {
               admissions.length === 0 ? <p>Aquest alumne encara no té cap expedient d’admissió associat.</p> :
               <div className="pupil-admission-list">
                 {admissions.map(admission => (
-                  <div className="pupil-admission-item" key={admission.id}>
-                    <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
-                    <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
-                    <div><small>Estat</small><b>{admission.status}</b></div>
-                    {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
+                  <div className="pupil-admission-card" key={admission.id}>
+                    <div className="pupil-admission-item">
+                      <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
+                      <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
+                      <div><small>Estat</small><b>{admission.status}</b></div>
+                      {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
+                    </div>
+                    <div className="interviews-panel">
+                      <div className="pupil-admissions-heading">
+                        <h5>Entrevistes d’aquest expedient</h5>
+                        <button className="secondary" type="button" onClick={() => {
+                          setShowInterviewFormFor(current => current === admission.id ? null : admission.id);
+                          setInterviewFormError('');
+                          setInterviewPrimary(!(interviews.some(item => item.admission_id === admission.id && item.is_primary)));
+                        }}><Plus size={14} /> {showInterviewFormFor === admission.id ? 'Tancar' : 'Nova entrevista'}</button>
+                      </div>
+                      {interviewsLoading ? <p className="pupils-status">Carregant entrevistes…</p> : interviewsError ? <div className="auth-error" role="alert">{interviewsError}</div> : (
+                        interviews.filter(item => item.admission_id === admission.id).length === 0
+                          ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest expedient.</p>
+                          : <div className="interview-list">{interviews.filter(item => item.admission_id === admission.id).map(item => (
+                            <div className="interview-item" key={item.id}>
+                              <div><small>Data i hora</small><b>{item.interview_date ? new Date(item.interview_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'No indicada'}</b></div>
+                              <div><small>Entrevistador/a</small><b>{item.interviewer || 'No indicat'}</b></div>
+                              <div><small>Tipus</small><b>{item.is_primary ? 'Entrevista principal' : 'Entrevista addicional'}</b></div>
+                              {item.observations && <p>{item.observations}</p>}
+                            </div>
+                          ))}</div>
+                      )}
+                      {showInterviewFormFor === admission.id && (
+                        <form className="admission-form interview-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
+                          <p>Registrar una entrevista vinculada a <b>{admission.academic_year_name}</b> · <b>{admission.course_name}</b>.</p>
+                          <div className="admission-form-grid">
+                            <label>Data i hora
+                              <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
+                            </label>
+                            <label>Entrevistador/a
+                              <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} placeholder="Nom de qui fa l’entrevista" />
+                            </label>
+                            <label className="interview-observations">Observacions
+                              <textarea rows={4} maxLength={5000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} placeholder="Resum de l’entrevista i acords de seguiment…" />
+                            </label>
+                          </div>
+                          <label className="guardian-primary-check"><input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} /> Marcar com a entrevista principal</label>
+                          {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
+                          <div className="pupil-form-actions">
+                            <button className="secondary" type="button" onClick={() => { setShowInterviewFormFor(null); setInterviewFormError(''); }}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">Les dades familiars i de residència es poden consultar i actualitzar. Les entrevistes i altres funcions s’incorporaran en fases posteriors.</div>
+          <div className="pupil-profile-footer">Les entrevistes es registren dins de l’expedient acadèmic corresponent. Evita incloure-hi informació especialment sensible o innecessària.</div>
         </section>
       )}
 
