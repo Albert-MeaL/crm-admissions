@@ -138,6 +138,7 @@ function PupilsSection() {
   const [lastName, setLastName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [currentSchool, setCurrentSchool] = useState('');
+  const [notes, setNotes] = useState('');
 
   async function loadPupils() {
     if (!supabase) {
@@ -172,6 +173,7 @@ function PupilsSection() {
       last_name: lastName.trim(),
       birth_date: birthDate || null,
       current_school: currentSchool.trim() || null,
+      notes: notes.trim() || null,
     };
     const { error: insertError } = await supabase.from('pupils').insert(newPupil);
     if (insertError) {
@@ -181,6 +183,7 @@ function PupilsSection() {
       setLastName('');
       setBirthDate('');
       setCurrentSchool('');
+      setNotes('');
       setShowForm(false);
       await loadPupils();
     }
@@ -226,6 +229,9 @@ function PupilsSection() {
             </label>
             <label>Escola actual
               <input maxLength={200} value={currentSchool} onChange={event => setCurrentSchool(event.target.value)} />
+            </label>
+            <label className="pupil-notes-field">Observacions
+              <textarea rows={3} maxLength={2000} placeholder="Informació complementària (opcional)" value={notes} onChange={event => setNotes(event.target.value)} />
             </label>
           </div>
           {formError && <div className="auth-error" role="alert">{formError}</div>}

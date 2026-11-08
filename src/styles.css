@@ -49,3 +49,8 @@
 .pupil-form-grid input:focus { outline:2px solid #a9cbb5; border-color:#6b9e82; }
 .pupil-form-actions { display:flex; justify-content:flex-end; gap:9px; margin-top:18px; }
 @media(max-width:650px) { .pupils-actions { width:100%; } .pupils-actions .pupils-search { flex:1; min-width:100%; } .pupil-form-grid { grid-template-columns:1fr; } }
+
+
+/* Camp d'observacions del formulari d'alumnes */
+.pupil-notes-field { grid-column: 1 / -1; }
+.pupil-notes-field textarea { width: 100%; min-height: 88px; resize: vertical; font: inherit; padding: 10px 12px; border: 1px solid var(--border, #d9dee7); border-radius: 8px; background: var(--surface, #fff); color: inherit; }
