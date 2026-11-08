@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
   LayoutDashboard, Users, ClipboardList, CalendarDays, GraduationCap,
   BarChart3, Settings, Search, Plus, Download, AlertCircle, Menu, X, LogOut
@@ -130,6 +131,7 @@ export default function App() {
       setAccess('unconfigured');
       return;
     }
+    const client = supabase;
 
     let mounted = true;
 
@@ -143,7 +145,7 @@ export default function App() {
         return;
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await client
         .from('app_users')
         .select('role, active')
         .eq('user_id', currentSession.user.id)
@@ -154,16 +156,16 @@ export default function App() {
         setRole('');
         setAccess('denied');
         setAuthError(error?.message || 'Aquest compte no està autoritzat per utilitzar el CRM. Contacta amb l’administrador.');
-        await supabase.auth.signOut();
+        await client.auth.signOut();
         return;
       }
       setRole(data.role);
       setAccess('authorized');
     };
 
-    supabase.auth.getSession().then(({ data }) => checkAuthorization(data.session));
+    client.auth.getSession().then(({ data }) => checkAuthorization(data.session));
 
-    const { data: listener } = supabase.auth.onAuthStateChange((event, currentSession) => {
+    const { data: listener } = client.auth.onAuthStateChange((event, currentSession) => {
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
       if (event === 'SIGNED_OUT') setPasswordRecovery(false);
       void checkAuthorization(currentSession);
