@@ -170,3 +170,26 @@
 /* Accions d'edició d'entrevistes */
 .interview-item-actions { display:flex; justify-content:flex-end; padding-top:2px; }
 .interview-edit-button { padding:6px 11px; font-size:11px; border-radius:7px; }
+
+/* Historial cronologic d'actuacions i tasques */
+.activities-panel { border-top:1px solid #edf1ee; padding-top:14px; margin-top:14px; }
+.activities-panel .pupil-admissions-heading { margin-bottom:10px; }
+.activities-panel h5 { margin:0; color:#35483e; font-size:13px; }
+.activity-timeline { display:grid; gap:0; margin:8px 0 14px 5px; }
+.activity-entry { display:grid; grid-template-columns:15px minmax(0,1fr); gap:10px; position:relative; padding-bottom:14px; }
+.activity-entry:not(:last-child)::before { content:""; position:absolute; left:5px; top:12px; bottom:0; width:1px; background:#dce7df; }
+.activity-entry-marker { width:11px; height:11px; margin-top:4px; border-radius:50%; border:2px solid #7da88b; background:#fff; z-index:1; }
+.activity-entry.is-pending .activity-entry-marker { border-color:#c18a3c; background:#fff8e9; }
+.activity-entry-content { min-width:0; padding:10px 12px; border:1px solid #e6ece8; border-radius:9px; background:#fff; }
+.activity-entry-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.activity-entry-heading>div { display:flex; flex-direction:column; gap:4px; }
+.activity-entry-heading b { color:#2d4035; font-size:13px; }
+.activity-entry-heading small { color:#718096; font-size:11px; }
+.activity-entry-content>p { margin:8px 0 0; color:#536477; font-size:12px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.activity-status { flex:0 0 auto; padding:4px 8px; border-radius:999px; font-size:10px; font-weight:750; }
+.activity-status.done { background:#eaf3ed; color:#34704b; }
+.activity-status.pending { background:#fff2dc; color:#94621e; }
+.activity-toggle { margin-top:9px; padding:5px 8px; border:0; border-radius:6px; background:#f1f5f2; color:#466653; font-size:11px; font-weight:650; cursor:pointer; }
+.activity-description { grid-column:1/-1; display:flex; flex-direction:column; gap:7px; color:#52635a; font-size:12px; }
+.activity-description textarea { width:100%; min-height:76px; resize:vertical; border:1px solid #dfe7e2; border-radius:7px; padding:11px; font:inherit; font-size:13px; color:#26372f; background:#fff; }
+@media(max-width:650px) { .activity-entry-heading { align-items:flex-start; flex-direction:column; } }

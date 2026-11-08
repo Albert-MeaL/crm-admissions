@@ -144,6 +144,7 @@ type AdmissionDetail = {
 };
 
 type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null };
+type ActivityRecord = { id: string; admission_id: string; activity_type: string; description: string | null; activity_date: string | null; completed: boolean };
 
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
 type CourseOfferingOption = { id: string; academic_year_id: string; course_name: string; stage: string };
@@ -214,6 +215,15 @@ function PupilsSection() {
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [activities, setActivities] = useState<ActivityRecord[]>([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
+  const [activitiesError, setActivitiesError] = useState('');
+  const [showActivityFormFor, setShowActivityFormFor] = useState<string | null>(null);
+  const [savingActivity, setSavingActivity] = useState(false);
+  const [activityFormError, setActivityFormError] = useState('');
+  const [activityType, setActivityType] = useState('Trucada');
+  const [activityDescription, setActivityDescription] = useState('');
+  const [activityDate, setActivityDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
   const [interviewsLoading, setInterviewsLoading] = useState(false);
   const [interviewsError, setInterviewsError] = useState('');
   const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
@@ -657,6 +667,64 @@ function PupilsSection() {
     setInterviewsLoading(false);
   }
 
+  async function loadActivities(admissionIds: string[]) {
+    if (!supabase || admissionIds.length === 0) { setActivities([]); return; }
+    setActivitiesLoading(true);
+    setActivitiesError('');
+    const { data, error: queryError } = await supabase
+      .from('activities')
+      .select('id, admission_id, activity_type, description, activity_date, completed')
+      .in('admission_id', admissionIds)
+      .order('activity_date', { ascending: false, nullsFirst: false });
+    if (queryError) {
+      setActivitiesError('No s’ha pogut consultar l’historial d’actuacions: ' + queryError.message);
+      setActivities([]);
+    } else {
+      setActivities((data ?? []) as ActivityRecord[]);
+    }
+    setActivitiesLoading(false);
+  }
+
+  async function handleCreateActivity(event: FormEvent, admissionId: string) {
+    event.preventDefault();
+    if (!supabase) return;
+    if (!activityDescription.trim()) {
+      setActivityFormError('Escriu una breu descripció de l’actuació.');
+      return;
+    }
+    setSavingActivity(true);
+    setActivityFormError('');
+    const { error: insertError } = await supabase.from('activities').insert({
+      admission_id: admissionId,
+      activity_type: activityType,
+      description: activityDescription.trim(),
+      activity_date: activityDate ? new Date(activityDate).toISOString() : null,
+      completed: activityType === 'Tasques pendents' ? false : true,
+    });
+    if (insertError) {
+      setActivityFormError('No s’ha pogut desar l’actuació: ' + insertError.message);
+      setSavingActivity(false);
+      return;
+    }
+    setActivityDescription('');
+    setActivityType('Trucada');
+    const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    setActivityDate(now.toISOString().slice(0, 16));
+    setShowActivityFormFor(null);
+    await loadActivities(admissions.map(admission => admission.id));
+    setSavingActivity(false);
+  }
+
+  async function toggleActivityCompleted(activity: ActivityRecord) {
+    if (!supabase) return;
+    const { error: updateError } = await supabase.from('activities').update({ completed: !activity.completed }).eq('id', activity.id);
+    if (updateError) {
+      setActivitiesError('No s’ha pogut actualitzar l’estat de l’actuació: ' + updateError.message);
+      return;
+    }
+    setActivities(current => current.map(item => item.id === activity.id ? { ...item, completed: !item.completed } : item));
+  }
+
   function toLocalDateTimeValue(value: string | null) {
     if (!value) return '';
     const date = new Date(value);
@@ -737,6 +805,9 @@ function PupilsSection() {
     void loadFamilyData(pupil);
     setAdmissions([]);
     setInterviews([]);
+    setActivities([]);
+    setActivitiesError('');
+    setShowActivityFormFor(null);
     setInterviewsError('');
     setShowInterviewFormFor(null);
     setEditingInterviewId(null);
@@ -759,6 +830,7 @@ function PupilsSection() {
     if (rows.length === 0) {
       setAdmissions([]);
       setInterviews([]);
+      setActivities([]);
       setAdmissionsLoading(false);
       return;
     }
@@ -796,7 +868,7 @@ function PupilsSection() {
         stage: offering?.stage || '',
       };
     }));
-    await loadInterviews(rows.map(row => row.id));
+    await Promise.all([loadInterviews(rows.map(row => row.id)), loadActivities(rows.map(row => row.id))]);
     setAdmissionsLoading(false);
   }
 
@@ -1259,6 +1331,52 @@ function PupilsSection() {
                           <div className="pupil-form-actions">
                             <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
                             <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : editingInterviewId ? 'Desar canvis' : 'Desar entrevista'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                    <div className="activities-panel">
+                      <div className="pupil-admissions-heading">
+                        <h5>Historial i seguiment</h5>
+                        <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(current => current === admission.id ? null : admission.id); setActivityFormError(''); }}><Plus size={14} /> {showActivityFormFor === admission.id ? 'Tancar' : 'Afegir actuació'}</button>
+                      </div>
+                      {activitiesLoading ? <p className="pupils-status">Carregant historial…</p> : activitiesError ? <div className="auth-error" role="alert">{activitiesError}</div> : (
+                        activities.filter(item => item.admission_id === admission.id).length === 0
+                          ? <p className="pupils-status">Encara no hi ha actuacions registrades en aquest expedient.</p>
+                          : <div className="activity-timeline">{activities.filter(item => item.admission_id === admission.id).map(item => (
+                            <article className={`activity-entry ${item.completed ? 'is-completed' : 'is-pending'}`} key={item.id}>
+                              <div className="activity-entry-marker" />
+                              <div className="activity-entry-content">
+                                <div className="activity-entry-heading">
+                                  <div><b>{item.activity_type}</b><small>{item.activity_date ? new Date(item.activity_date).toLocaleString('ca-ES', { dateStyle: 'medium', timeStyle: 'short' }) : 'Data no indicada'}</small></div>
+                                  <span className={`activity-status ${item.completed ? 'done' : 'pending'}`}>{item.completed ? 'Feta' : 'Pendent'}</span>
+                                </div>
+                                {item.description && <p>{item.description}</p>}
+                                {item.activity_type === 'Tasques pendents' && <button type="button" className="activity-toggle" onClick={() => void toggleActivityCompleted(item)}>{item.completed ? 'Tornar a marcar com a pendent' : 'Marcar com a feta'}</button>}
+                              </div>
+                            </article>
+                          ))}</div>
+                      )}
+                      {showActivityFormFor === admission.id && (
+                        <form className="admission-form activity-form" onSubmit={event => void handleCreateActivity(event, admission.id)}>
+                          <p>Registra una trucada, un correu, una visita, una reunió, una nota o una tasca de seguiment.</p>
+                          <div className="admission-form-grid">
+                            <label>Tipus d’actuació
+                              <select value={activityType} onChange={event => setActivityType(event.target.value)}>
+                                <option>Trucada</option><option>Correu electrònic</option><option>Visita</option><option>Reunió</option><option>Nota</option><option>Tasques pendents</option>
+                              </select>
+                            </label>
+                            <label>Data i hora
+                              <input type="datetime-local" value={activityDate} onChange={event => setActivityDate(event.target.value)} />
+                            </label>
+                            <label className="activity-description">Descripció
+                              <textarea rows={3} maxLength={3000} value={activityDescription} onChange={event => setActivityDescription(event.target.value)} placeholder="Què s’ha fet o quina acció queda pendent?" />
+                            </label>
+                          </div>
+                          {activityFormError && <div className="auth-error" role="alert">{activityFormError}</div>}
+                          <div className="pupil-form-actions">
+                            <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(null); setActivityFormError(''); }}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingActivity}>{savingActivity ? 'Desant…' : 'Desar actuació'}</button>
                           </div>
                         </form>
                       )}
