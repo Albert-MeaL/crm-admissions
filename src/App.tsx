@@ -1486,6 +1486,11 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
   const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
   const [courseFilter, setCourseFilter] = useState('Tots');
   const [placeFilter, setPlaceFilter] = useState('Tots');
+  const [typeFilter, setTypeFilter] = useState('Tots');
+  const [interviewerFilter, setInterviewerFilter] = useState('Tots');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [pageSize, setPageSize] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -1592,12 +1597,25 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     setLoading(false);
   }
 
-  const courses = [...new Set(rows.map(row => row.course_name))].sort((a, b) => a.localeCompare(b, 'ca'));
-  const filtered = rows.filter(row =>
-    (courseFilter === 'Tots' || row.course_name === courseFilter) &&
-    (placeFilter === 'Tots' || row.place_type === placeFilter)
-  );
+  const courses: string[] = Array.from(new Set<string>(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const interviewers: string[] = Array.from(new Set<string>(rows.map(row => (row.interviewer || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'ca'));
+  const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
+  const filtered = rows.filter(row => {
+    const matchesSearch = !normalizedSearch ||
+      row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) ||
+      (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch) ||
+      (row.observations || '').toLocaleLowerCase('ca').includes(normalizedSearch);
+    return matchesSearch &&
+      (courseFilter === 'Tots' || row.course_name === courseFilter) &&
+      (placeFilter === 'Tots' || row.place_type === placeFilter) &&
+      (typeFilter === 'Tots' || (typeFilter === 'Principal' ? row.is_primary : !row.is_primary)) &&
+      (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter);
+  });
   const uniquePupils = new Set(filtered.map(row => row.pupil_id)).size;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return <section className="global-interviews">
     <div className="pupils-toolbar">
@@ -1606,18 +1624,34 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
         <p>Una fila per cada entrevista registrada. Per modificar dades, obre l’expedient de l’alumne.</p>
       </div>
       <div className="interviews-filters">
+        <label className="course-filter">Cerca alumne, entrevistador o observacions
+          <input type="search" value={searchTerm} onChange={event => { setSearchTerm(event.target.value); setCurrentPage(1); }} placeholder="Escriu per cercar..." />
+        </label>
         <label className="course-filter">Filtra per curs
-          <select value={courseFilter} onChange={event => setCourseFilter(event.target.value)}>
+          <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}>
             <option value="Tots">Tots els cursos</option>
             {courses.map(course => <option key={course} value={course}>{course}</option>)}
           </select>
         </label>
         <label className="course-filter">Filtra per tipus de plaça
-          <select value={placeFilter} onChange={event => setPlaceFilter(event.target.value)}>
+          <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}>
             <option value="Tots">Tots els tipus</option>
             <option value="A">Tipus A</option>
             <option value="B">Tipus B</option>
             <option value="ORDINARIA">Ordinària</option>
+          </select>
+        </label>
+        <label className="course-filter">Tipus d’entrevista
+          <select value={typeFilter} onChange={event => { setTypeFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Totes</option>
+            <option value="Principal">Principals</option>
+            <option value="Addicional">Addicionals</option>
+          </select>
+        </label>
+        <label className="course-filter">Entrevistador/a
+          <select value={interviewerFilter} onChange={event => { setInterviewerFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Tots els entrevistadors</option>
+            {interviewers.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
       </div>
@@ -1634,10 +1668,11 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? (
       <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes als expedients, apareixeran en aquesta taula.</p></div>
     ) : (
+      <>
       <div className="pupils-table-wrap">
         <table className="pupils-table global-interviews-table">
           <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
-          <tbody>{filtered.map(row => (
+          <tbody>{paginatedRows.map(row => (
             <tr key={row.id}>
               <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
               <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
@@ -1652,6 +1687,20 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
           ))}</tbody>
         </table>
       </div>
+      <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
+        <span className="pupils-status">Mostrant {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <label className="course-filter">Registres per pàgina
+            <select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
+              <option value={10}>10</option><option value={25}>25</option><option value={50}>50</option>
+            </select>
+          </label>
+          <button type="button" className="secondary" disabled={safePage <= 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}>Anterior</button>
+          <span className="pupils-status">Pàgina {safePage} de {totalPages}</span>
+          <button type="button" className="secondary" disabled={safePage >= totalPages} onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}>Següent</button>
+        </div>
+      </div>
+      </>
     )}
   </section>;
 }
