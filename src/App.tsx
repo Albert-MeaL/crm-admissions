@@ -1627,6 +1627,14 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       (placeFilter === 'Tots' || row.place_type === placeFilter) &&
       (typeFilter === 'Tots' || (typeFilter === 'Principal' ? row.is_primary : !row.is_primary)) &&
       (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter);
+  }).sort((a, b) => {
+    // Ordenem sempre el resultat visible de més recent a més antic.
+    // Les entrevistes sense data queden al final.
+    const dateA = a.interview_date ? new Date(a.interview_date).getTime() : Number.NEGATIVE_INFINITY;
+    const dateB = b.interview_date ? new Date(b.interview_date).getTime() : Number.NEGATIVE_INFINITY;
+    const validA = Number.isFinite(dateA) ? dateA : Number.NEGATIVE_INFINITY;
+    const validB = Number.isFinite(dateB) ? dateB : Number.NEGATIVE_INFINITY;
+    return validB - validA || a.id.localeCompare(b.id);
   });
   const uniquePupils = new Set(filtered.map(row => row.pupil_id)).size;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
