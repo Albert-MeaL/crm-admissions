@@ -94,3 +94,1888 @@ function PasswordRecoveryScreen({ onDone }: { onDone: () => void }) {
       if (updateError) throw updateError;
       onDone();
     } catch (err) {
+      setError(err instanceof Error ? err.message : 'No s’ha pogut actualitzar la contrasenya.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={handleSubmit}>
+        <div className="auth-mark">✦</div>
+        <div className="auth-kicker">CRM ADMISSIONS</div>
+        <h1>Nova contrasenya</h1>
+        <p className="auth-intro">Tria una contrasenya nova per al teu compte.</p>
+        <label htmlFor="new-password">Contrasenya nova</label>
+        <input id="new-password" type="password" minLength={8} autoComplete="new-password" required value={password} onChange={e => setPassword(e.target.value)} />
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? 'Desant…' : 'Desar contrasenya'}</button>
+      </form>
+    </div>
+  );
+}
+
+
+type Pupil = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  birth_date: string | null;
+  current_school: string | null;
+  notes: string | null;
+  family_id: string | null;
+  address: string | null;
+  postal_code: string | null;
+  city: string | null;
+};
+
+type AdmissionDetail = {
+  id: string;
+  academic_year_id: string;
+  course_offering_id: string | null;
+  status: string;
+  first_choice: string | null;
+  second_choice: string | null;
+  place_type: string | null;
+  academic_year_name: string;
+  course_name: string;
+  stage: string;
+};
+
+type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null };
+type ActivityRecord = { id: string; admission_id: string; activity_type: string; description: string | null; activity_date: string | null; completed: boolean };
+
+type AcademicYearOption = { id: string; name: string; is_active: boolean };
+type CourseOfferingOption = { id: string; academic_year_id: string; course_name: string; stage: string };
+
+type FamilyRecord = { id: string; family_name: string };
+type GuardianRecord = {
+  id: string;
+  first_name: string;
+  last_name: string | null;
+  relationship: string | null;
+  phone: string | null;
+  email: string | null;
+  is_primary: boolean;
+};
+
+const admissionStatuses = [
+  'Nou contacte',
+  'Primer contacte',
+  'Informació enviada',
+  'Visita pendent',
+  'Visita realitzada',
+  'Seguiment',
+  'Preinscripció',
+  'Matrícula formalitzada',
+  'No interessat',
+  'Procés aturat',
+  'Sense resposta',
+];
+
+function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: string | null; onOpenPupilHandled: () => void }) {
+  const [pupils, setPupils] = useState<Pupil[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [currentSchool, setCurrentSchool] = useState('');
+  const [notes, setNotes] = useState('');
+  const [selectedPupil, setSelectedPupil] = useState<Pupil | null>(null);
+  const [familyRecord, setFamilyRecord] = useState<FamilyRecord | null>(null);
+  const [guardians, setGuardians] = useState<GuardianRecord[]>([]);
+  const [familyLoading, setFamilyLoading] = useState(false);
+  const [familyError, setFamilyError] = useState('');
+  const [familyName, setFamilyName] = useState('');
+  const [address, setAddress] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [city, setCity] = useState('');
+  const [savingResidence, setSavingResidence] = useState(false);
+  const [residenceMessage, setResidenceMessage] = useState('');
+  const [showGuardianForm, setShowGuardianForm] = useState(false);
+  const [guardianFirstName, setGuardianFirstName] = useState('');
+  const [guardianLastName, setGuardianLastName] = useState('');
+  const [guardianRelationship, setGuardianRelationship] = useState('Mare');
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
+  const [guardianPrimary, setGuardianPrimary] = useState(false);
+  const [savingGuardian, setSavingGuardian] = useState(false);
+  const [guardianFormError, setGuardianFormError] = useState('');
+  const [editingGuardianId, setEditingGuardianId] = useState<string | null>(null);
+  const [siblingSearch, setSiblingSearch] = useState('');
+  const [linkingSiblingId, setLinkingSiblingId] = useState<string | null>(null);
+  const [siblingMessage, setSiblingMessage] = useState('');
+  const [siblingError, setSiblingError] = useState('');
+
+  const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [activities, setActivities] = useState<ActivityRecord[]>([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
+  const [activitiesError, setActivitiesError] = useState('');
+  const [showActivityFormFor, setShowActivityFormFor] = useState<string | null>(null);
+  const [savingActivity, setSavingActivity] = useState(false);
+  const [activityFormError, setActivityFormError] = useState('');
+  const [activityType, setActivityType] = useState('Trucada');
+  const [activityDescription, setActivityDescription] = useState('');
+  const [activityDate, setActivityDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
+  const [interviewsLoading, setInterviewsLoading] = useState(false);
+  const [interviewsError, setInterviewsError] = useState('');
+  const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
+  const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
+  const [savingInterview, setSavingInterview] = useState(false);
+  const [interviewFormError, setInterviewFormError] = useState('');
+  const [interviewDate, setInterviewDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
+  const [interviewer, setInterviewer] = useState('');
+  const [interviewObservations, setInterviewObservations] = useState('');
+  const [interviewPrimary, setInterviewPrimary] = useState(false);
+  const [admissionsLoading, setAdmissionsLoading] = useState(false);
+  const [admissionsError, setAdmissionsError] = useState('');
+  const [showAdmissionForm, setShowAdmissionForm] = useState(false);
+  const [savingAdmission, setSavingAdmission] = useState(false);
+  const [admissionFormError, setAdmissionFormError] = useState('');
+  const [academicYears, setAcademicYears] = useState<AcademicYearOption[]>([]);
+  const [courseOfferings, setCourseOfferings] = useState<CourseOfferingOption[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [selectedAcademicYearId, setSelectedAcademicYearId] = useState('');
+  const [selectedCourseOfferingId, setSelectedCourseOfferingId] = useState('');
+  const [newAdmissionStatus, setNewAdmissionStatus] = useState('Nou contacte');
+  const [newAdmissionPlaceType, setNewAdmissionPlaceType] = useState('ORDINARIA');
+  const [firstContactDate, setFirstContactDate] = useState(() => {
+    const today = new Date();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${today.getFullYear()}-${month}-${day}`;
+  });
+
+  async function loadAdmissionCatalog() {
+    if (!supabase) return;
+    setCatalogLoading(true);
+    setCatalogError('');
+    const { data: yearRows, error: yearError } = await supabase
+      .from('academic_years')
+      .select('id, name, is_active')
+      .eq('is_active', true)
+      .order('start_date', { ascending: false });
+
+    if (yearError) {
+      setCatalogError('No s’han pogut carregar els cursos acadèmics: ' + yearError.message);
+      setCatalogLoading(false);
+      return;
+    }
+
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    setAcademicYears(yearOptions);
+    if (yearOptions.length === 0) {
+      setCourseOfferings([]);
+      setCatalogError('No hi ha cap curs acadèmic actiu. Activa un curs acadèmic a Supabase abans de crear expedients.');
+      setCatalogLoading(false);
+      return;
+    }
+
+    const yearIds = yearOptions.map(year => year.id);
+    const { data: offeringRows, error: offeringError } = await supabase
+      .from('course_offerings')
+      .select('id, academic_year_id, course_name, stage')
+      .in('academic_year_id', yearIds)
+      .order('course_name', { ascending: true });
+
+    if (offeringError) {
+      setCatalogError('No s’han pogut carregar els cursos sol·licitables: ' + offeringError.message);
+      setCatalogLoading(false);
+      return;
+    }
+
+    const offeringOptions = (offeringRows ?? []) as CourseOfferingOption[];
+    setCourseOfferings(offeringOptions);
+    setSelectedAcademicYearId(current => current && yearIds.includes(current) ? current : yearOptions[0].id);
+    setSelectedCourseOfferingId('');
+    setCatalogLoading(false);
+  }
+
+  async function loadFamilyData(pupil: Pupil) {
+    if (!supabase) return;
+    setFamilyLoading(true);
+    setFamilyError('');
+    setResidenceMessage('');
+    setAddress(pupil.address || '');
+    setPostalCode(pupil.postal_code || '');
+    setCity(pupil.city || '');
+    setFamilyRecord(null);
+    setGuardians([]);
+    setFamilyName(`Família ${pupil.last_name}`.trim());
+
+    if (pupil.family_id) {
+      const { data: family, error: familyQueryError } = await supabase
+        .from('families')
+        .select('id, family_name')
+        .eq('id', pupil.family_id)
+        .maybeSingle();
+      if (familyQueryError) {
+        setFamilyError('No s’han pogut consultar les dades de la família: ' + familyQueryError.message);
+        setFamilyLoading(false);
+        return;
+      }
+      if (family) {
+        const familyData = family as FamilyRecord;
+        setFamilyRecord(familyData);
+        setFamilyName(familyData.family_name);
+      }
+
+      const { data: links, error: linksError } = await supabase
+        .from('pupil_guardians')
+        .select('guardian_id, is_primary')
+        .eq('pupil_id', pupil.id);
+      if (linksError) {
+        setFamilyError('No s’han pogut consultar els tutors: ' + linksError.message);
+        setFamilyLoading(false);
+        return;
+      }
+      const linkRows = (links ?? []) as Array<{ guardian_id: string; is_primary: boolean }>;
+      if (linkRows.length) {
+        const guardianIds = linkRows.map(link => link.guardian_id);
+        const { data: guardianRows, error: guardianQueryError } = await supabase
+          .from('guardians')
+          .select('id, first_name, last_name, relationship, phone, email')
+          .in('id', guardianIds);
+        if (guardianQueryError) {
+          setFamilyError('No s’han pogut consultar les dades dels tutors: ' + guardianQueryError.message);
+          setFamilyLoading(false);
+          return;
+        }
+        const guardianMap = new Map((guardianRows ?? []).map((guardian: any) => [guardian.id, guardian]));
+        setGuardians(linkRows.map(link => {
+          const guardian = guardianMap.get(link.guardian_id) as any;
+          return guardian ? { ...guardian, is_primary: link.is_primary } as GuardianRecord : null;
+        }).filter((guardian): guardian is GuardianRecord => guardian !== null));
+      }
+    }
+    setFamilyLoading(false);
+  }
+
+  async function handleLinkSibling(sibling: Pupil) {
+    if (!supabase || !selectedPupil || !familyRecord) {
+      setSiblingError('Primer cal tenir una família creada i vinculada a aquest alumne.');
+      return;
+    }
+    if (sibling.id === selectedPupil.id) return;
+    if (sibling.family_id && sibling.family_id !== familyRecord.id) {
+      setSiblingError('Aquest alumne ja està vinculat a una altra família. Cal revisar-ho abans de canviar la vinculació.');
+      return;
+    }
+
+    setLinkingSiblingId(sibling.id);
+    setSiblingError('');
+    setSiblingMessage('');
+
+    if (!sibling.family_id) {
+      const { error: familyLinkError } = await supabase
+        .from('pupils')
+        .update({ family_id: familyRecord.id })
+        .eq('id', sibling.id)
+        .is('family_id', null);
+      if (familyLinkError) {
+        setSiblingError('No s’ha pogut vincular el germà o germana a la família: ' + familyLinkError.message);
+        setLinkingSiblingId(null);
+        return;
+      }
+    }
+
+    const { data: existingLinks, error: existingLinksError } = await supabase
+      .from('pupil_guardians')
+      .select('guardian_id, is_primary')
+      .eq('pupil_id', sibling.id);
+    if (existingLinksError) {
+      setSiblingError('La família s’ha vinculat, però no s’han pogut consultar els contactes del germà o germana: ' + existingLinksError.message);
+      setLinkingSiblingId(null);
+      return;
+    }
+
+    const currentLinks = (existingLinks ?? []) as Array<{ guardian_id: string; is_primary: boolean }>;
+    const linkedGuardianIds = new Set(currentLinks.map(link => link.guardian_id));
+    const hasPrimary = currentLinks.some(link => link.is_primary);
+    const preferredPrimaryId = guardians.find(guardian => guardian.is_primary)?.id || guardians[0]?.id || null;
+    const newLinks = guardians
+      .filter(guardian => !linkedGuardianIds.has(guardian.id))
+      .map(guardian => ({
+        pupil_id: sibling.id,
+        guardian_id: guardian.id,
+        is_primary: !hasPrimary && guardian.id === preferredPrimaryId,
+      }));
+
+    if (newLinks.length) {
+      const { error: insertLinksError } = await supabase
+        .from('pupil_guardians')
+        .insert(newLinks);
+      if (insertLinksError) {
+        setSiblingError('La família s’ha vinculat, però no s’han pogut compartir tots els contactes: ' + insertLinksError.message);
+        setLinkingSiblingId(null);
+        return;
+      }
+    }
+
+    const updatedSibling = { ...sibling, family_id: familyRecord.id };
+    setPupils(current => current.map(pupil => pupil.id === sibling.id ? updatedSibling : pupil));
+    setSiblingSearch('');
+    setSiblingMessage(`${sibling.first_name} ${sibling.last_name} s’ha vinculat a ${familyRecord.family_name}. Els contactes familiars compartits ja estan disponibles a la seva fitxa.`);
+    setLinkingSiblingId(null);
+  }
+
+  async function handleSaveResidence(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    setSavingResidence(true);
+    setResidenceMessage('');
+    const { error: updateError } = await supabase.from('pupils').update({
+      address: address.trim() || null,
+      postal_code: postalCode.trim() || null,
+      city: city.trim() || null,
+    }).eq('id', selectedPupil.id);
+    if (updateError) {
+      setResidenceMessage('No s’han pogut desar les dades de residència: ' + updateError.message);
+    } else {
+      const updated = { ...selectedPupil, address: address.trim() || null, postal_code: postalCode.trim() || null, city: city.trim() || null };
+      setSelectedPupil(updated);
+      setPupils(current => current.map(pupil => pupil.id === updated.id ? updated : pupil));
+      setResidenceMessage('Dades de residència desades correctament.');
+    }
+    setSavingResidence(false);
+  }
+
+  async function handleUpdateGuardian(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil || !editingGuardianId) return;
+    if (!guardianFirstName.trim()) {
+      setGuardianFormError('El nom del progenitor o tutor és obligatori.');
+      return;
+    }
+    setSavingGuardian(true);
+    setGuardianFormError('');
+
+    const { error: updateError } = await supabase
+      .from('guardians')
+      .update({
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+      })
+      .eq('id', editingGuardianId);
+
+    if (updateError) {
+      setGuardianFormError('No s’han pogut actualitzar les dades del contacte: ' + updateError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    if (guardianPrimary) {
+      const { error: clearPrimaryError } = await supabase
+        .from('pupil_guardians')
+        .update({ is_primary: false })
+        .eq('pupil_id', selectedPupil.id)
+        .eq('is_primary', true);
+      if (clearPrimaryError) {
+        setGuardianFormError('Les dades s’han actualitzat, però no s’ha pogut canviar el contacte principal: ' + clearPrimaryError.message);
+        setSavingGuardian(false);
+        return;
+      }
+    }
+
+    const { error: linkUpdateError } = await supabase
+      .from('pupil_guardians')
+      .update({ is_primary: guardianPrimary })
+      .eq('pupil_id', selectedPupil.id)
+      .eq('guardian_id', editingGuardianId);
+
+    if (linkUpdateError) {
+      setGuardianFormError('Les dades s’han actualitzat, però no s’ha pogut actualitzar la vinculació: ' + linkUpdateError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    setGuardians(current => current.map(guardian => ({
+      ...guardian,
+      ...(guardian.id === editingGuardianId ? {
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+        is_primary: guardianPrimary,
+      } : {}),
+      ...(guardianPrimary && guardian.id !== editingGuardianId ? { is_primary: false } : {}),
+    })));
+    setEditingGuardianId(null);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setGuardianFormError('');
+    setSavingGuardian(false);
+  }
+
+  function startEditingGuardian(guardian: GuardianRecord) {
+    setEditingGuardianId(guardian.id);
+    setGuardianFirstName(guardian.first_name);
+    setGuardianLastName(guardian.last_name || '');
+    setGuardianRelationship(guardian.relationship || 'Tutor/a legal');
+    setGuardianPhone(guardian.phone || '');
+    setGuardianEmail(guardian.email || '');
+    setGuardianPrimary(guardian.is_primary);
+    setGuardianFormError('');
+    setShowGuardianForm(false);
+  }
+
+  function cancelEditingGuardian() {
+    setEditingGuardianId(null);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setGuardianFormError('');
+  }
+
+  async function handleAddGuardian(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    if (!guardianFirstName.trim()) {
+      setGuardianFormError('El nom del progenitor o tutor és obligatori.');
+      return;
+    }
+    setSavingGuardian(true);
+    setGuardianFormError('');
+
+    let activeFamily = familyRecord;
+    if (!selectedPupil.family_id) {
+      if (!familyName.trim()) {
+        setGuardianFormError('Indica el nom de la família.');
+        setSavingGuardian(false);
+        return;
+      }
+      const { data: createdFamily, error: familyInsertError } = await supabase
+        .from('families')
+        .insert({ family_name: familyName.trim() })
+        .select('id, family_name')
+        .single();
+      if (familyInsertError || !createdFamily) {
+        setGuardianFormError('No s’ha pogut crear la família: ' + (familyInsertError?.message || 'Error desconegut'));
+        setSavingGuardian(false);
+        return;
+      }
+      activeFamily = createdFamily as FamilyRecord;
+      const { error: pupilFamilyError } = await supabase
+        .from('pupils')
+        .update({ family_id: activeFamily.id })
+        .eq('id', selectedPupil.id);
+      if (pupilFamilyError) {
+        setGuardianFormError('La família s’ha creat, però no s’ha pogut vincular a l’alumne: ' + pupilFamilyError.message);
+        setSavingGuardian(false);
+        return;
+      }
+      const updatedPupil = { ...selectedPupil, family_id: activeFamily.id };
+      setSelectedPupil(updatedPupil);
+      setPupils(current => current.map(pupil => pupil.id === updatedPupil.id ? updatedPupil : pupil));
+      setFamilyRecord(activeFamily);
+    }
+
+    if (!activeFamily) {
+      setGuardianFormError('No s’ha pogut identificar la família de l’alumne.');
+      setSavingGuardian(false);
+      return;
+    }
+
+    const { data: createdGuardian, error: guardianInsertError } = await supabase
+      .from('guardians')
+      .insert({
+        family_id: activeFamily.id,
+        first_name: guardianFirstName.trim(),
+        last_name: guardianLastName.trim() || null,
+        relationship: guardianRelationship,
+        phone: guardianPhone.trim() || null,
+        email: guardianEmail.trim() || null,
+      })
+      .select('id, first_name, last_name, relationship, phone, email')
+      .single();
+
+    if (guardianInsertError || !createdGuardian) {
+      setGuardianFormError('No s’ha pogut desar el progenitor o tutor: ' + (guardianInsertError?.message || 'Error desconegut'));
+      setSavingGuardian(false);
+      return;
+    }
+
+    if (guardianPrimary) {
+      const { error: clearPrimaryError } = await supabase
+        .from('pupil_guardians')
+        .update({ is_primary: false })
+        .eq('pupil_id', selectedPupil.id)
+        .eq('is_primary', true);
+      if (clearPrimaryError) {
+        setGuardianFormError('El tutor s’ha creat, però no s’ha pogut actualitzar el contacte principal: ' + clearPrimaryError.message);
+        setSavingGuardian(false);
+        return;
+      }
+    }
+
+    const makePrimary = guardianPrimary || guardians.length === 0;
+    const { error: linkError } = await supabase.from('pupil_guardians').insert({
+      pupil_id: selectedPupil.id,
+      guardian_id: createdGuardian.id,
+      is_primary: makePrimary,
+    });
+    if (linkError) {
+      setGuardianFormError('El contacte s’ha creat, però no s’ha pogut vincular a l’alumne: ' + linkError.message);
+      setSavingGuardian(false);
+      return;
+    }
+
+    setGuardians(current => [
+      ...current.map(guardian => makePrimary ? { ...guardian, is_primary: false } : guardian),
+      { ...(createdGuardian as Omit<GuardianRecord, 'is_primary'>), is_primary: makePrimary },
+    ]);
+    setGuardianFirstName('');
+    setGuardianLastName('');
+    setGuardianPhone('');
+    setGuardianEmail('');
+    setGuardianPrimary(false);
+    setShowGuardianForm(false);
+    setSavingGuardian(false);
+  }
+
+  async function loadInterviews(admissionIds: string[]) {
+    if (!supabase || admissionIds.length === 0) { setInterviews([]); return; }
+    setInterviewsLoading(true);
+    setInterviewsError('');
+    const { data, error: queryError } = await supabase
+      .from('interviews')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .in('admission_id', admissionIds)
+      .order('interview_date', { ascending: false });
+    if (queryError) {
+      setInterviewsError('No s’han pogut consultar les entrevistes: ' + queryError.message);
+      setInterviews([]);
+    } else {
+      setInterviews((data ?? []) as InterviewRecord[]);
+    }
+    setInterviewsLoading(false);
+  }
+
+  async function loadActivities(admissionIds: string[]) {
+    if (!supabase || admissionIds.length === 0) { setActivities([]); return; }
+    setActivitiesLoading(true);
+    setActivitiesError('');
+    const { data, error: queryError } = await supabase
+      .from('activities')
+      .select('id, admission_id, activity_type, description, activity_date, completed')
+      .in('admission_id', admissionIds)
+      .order('activity_date', { ascending: false, nullsFirst: false });
+    if (queryError) {
+      setActivitiesError('No s’ha pogut consultar l’historial d’actuacions: ' + queryError.message);
+      setActivities([]);
+    } else {
+      setActivities((data ?? []) as ActivityRecord[]);
+    }
+    setActivitiesLoading(false);
+  }
+
+  async function handleCreateActivity(event: FormEvent, admissionId: string) {
+    event.preventDefault();
+    if (!supabase) return;
+    if (!activityDescription.trim()) {
+      setActivityFormError('Escriu una breu descripció de l’actuació.');
+      return;
+    }
+    setSavingActivity(true);
+    setActivityFormError('');
+    const { error: insertError } = await supabase.from('activities').insert({
+      admission_id: admissionId,
+      activity_type: activityType,
+      description: activityDescription.trim(),
+      activity_date: activityDate ? new Date(activityDate).toISOString() : null,
+      completed: activityType === 'Tasques pendents' ? false : true,
+    });
+    if (insertError) {
+      setActivityFormError('No s’ha pogut desar l’actuació: ' + insertError.message);
+      setSavingActivity(false);
+      return;
+    }
+    setActivityDescription('');
+    setActivityType('Trucada');
+    const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    setActivityDate(now.toISOString().slice(0, 16));
+    setShowActivityFormFor(null);
+    await loadActivities(admissions.map(admission => admission.id));
+    setSavingActivity(false);
+  }
+
+  async function toggleActivityCompleted(activity: ActivityRecord) {
+    if (!supabase) return;
+    const { error: updateError } = await supabase.from('activities').update({ completed: !activity.completed }).eq('id', activity.id);
+    if (updateError) {
+      setActivitiesError('No s’ha pogut actualitzar l’estat de l’actuació: ' + updateError.message);
+      return;
+    }
+    setActivities(current => current.map(item => item.id === activity.id ? { ...item, completed: !item.completed } : item));
+  }
+
+  function toLocalDateTimeValue(value: string | null) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function startEditingInterview(interview: InterviewRecord) {
+    setEditingInterviewId(interview.id);
+    setShowInterviewFormFor(interview.admission_id);
+    setInterviewDate(toLocalDateTimeValue(interview.interview_date));
+    setInterviewer(interview.interviewer || '');
+    setInterviewObservations(interview.observations || '');
+    setInterviewPrimary(interview.is_primary);
+    setInterviewFormError('');
+  }
+
+  function resetInterviewForm() {
+    setEditingInterviewId(null);
+    setInterviewDate(() => {
+      const now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      return now.toISOString().slice(0, 16);
+    });
+    setInterviewer('');
+    setInterviewObservations('');
+    setInterviewPrimary(false);
+    setInterviewFormError('');
+    setShowInterviewFormFor(null);
+  }
+
+  async function handleCreateInterview(event: FormEvent, admissionId: string) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSavingInterview(true);
+    setInterviewFormError('');
+
+    if (interviewPrimary) {
+      let clearQuery = supabase
+        .from('interviews')
+        .update({ is_primary: false })
+        .eq('admission_id', admissionId)
+        .eq('is_primary', true);
+      if (editingInterviewId) clearQuery = clearQuery.neq('id', editingInterviewId);
+      const { error: clearError } = await clearQuery;
+      if (clearError) {
+        setInterviewFormError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
+        setSavingInterview(false);
+        return;
+      }
+    }
+
+    const interviewData = {
+      interview_date: interviewDate ? new Date(interviewDate).toISOString() : null,
+      is_primary: interviewPrimary,
+      interviewer: interviewer.trim() || null,
+      observations: interviewObservations.trim() || null,
+    };
+
+    const result = editingInterviewId
+      ? await supabase.from('interviews').update(interviewData).eq('id', editingInterviewId).eq('admission_id', admissionId)
+      : await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
+
+    if (result.error) {
+      setInterviewFormError((editingInterviewId ? 'No s’han pogut desar els canvis: ' : 'No s’ha pogut desar l’entrevista: ') + result.error.message);
+      setSavingInterview(false);
+      return;
+    }
+
+    resetInterviewForm();
+    await loadInterviews(admissions.map(admission => admission.id));
+    setSavingInterview(false);
+  }
+
+  async function openPupilProfile(pupil: Pupil) {
+    setSelectedPupil(pupil);
+    void loadFamilyData(pupil);
+    setAdmissions([]);
+    setInterviews([]);
+    setActivities([]);
+    setActivitiesError('');
+    setShowActivityFormFor(null);
+    setInterviewsError('');
+    setShowInterviewFormFor(null);
+    setEditingInterviewId(null);
+    setAdmissionsError('');
+    if (!supabase) return;
+    setAdmissionsLoading(true);
+    const { data: admissionRows, error: admissionError } = await supabase
+      .from('admissions')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type')
+      .eq('pupil_id', pupil.id)
+      .order('created_at', { ascending: false });
+
+    if (admissionError) {
+      setAdmissionsError('No s’han pogut consultar els expedients: ' + admissionError.message);
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const rows = admissionRows ?? [];
+    if (rows.length === 0) {
+      setAdmissions([]);
+      setInterviews([]);
+      setActivities([]);
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const yearIds = [...new Set(rows.map(row => row.academic_year_id))];
+    const offeringIds = [...new Set(rows.map(row => row.course_offering_id).filter((id): id is string => Boolean(id)))];
+
+    const [{ data: years, error: yearsError }, { data: offerings, error: offeringsError }] = await Promise.all([
+      supabase.from('academic_years').select('id, name').in('id', yearIds),
+      offeringIds.length
+        ? supabase.from('course_offerings').select('id, course_name, stage').in('id', offeringIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+
+    if (yearsError || offeringsError) {
+      setAdmissionsError('No s’han pogut consultar els cursos i anys acadèmics: ' + (yearsError?.message || offeringsError?.message));
+      setAdmissionsLoading(false);
+      return;
+    }
+
+    const yearMap = new Map((years ?? []).map(year => [year.id, year.name]));
+    const offeringRecords = (offerings ?? []) as Array<{
+      id: string;
+      course_name: string;
+      stage: string;
+    }>;
+    const offeringMap = new Map<string, { id: string; course_name: string; stage: string }>();
+    offeringRecords.forEach(offering => offeringMap.set(offering.id, offering));
+    setAdmissions(rows.map(row => {
+      const offering = row.course_offering_id ? offeringMap.get(row.course_offering_id) : null;
+      return {
+        ...row,
+        academic_year_name: yearMap.get(row.academic_year_id) || 'Any acadèmic no trobat',
+        course_name: offering?.course_name || row.first_choice || 'Curs pendent de concretar',
+        stage: offering?.stage || '',
+      };
+    }));
+    await Promise.all([loadInterviews(rows.map(row => row.id)), loadActivities(rows.map(row => row.id))]);
+    setAdmissionsLoading(false);
+  }
+
+  async function handleCreateAdmission(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !selectedPupil) return;
+    if (!selectedAcademicYearId || !selectedCourseOfferingId) {
+      setAdmissionFormError('Selecciona el curs acadèmic i el curs sol·licitat.');
+      return;
+    }
+    setSavingAdmission(true);
+    setAdmissionFormError('');
+
+    const { error: insertError } = await supabase.from('admissions').insert({
+      pupil_id: selectedPupil.id,
+      academic_year_id: selectedAcademicYearId,
+      course_offering_id: selectedCourseOfferingId,
+      status: newAdmissionStatus,
+      place_type: newAdmissionPlaceType,
+      first_contact_date: firstContactDate || null,
+    });
+
+    if (insertError) {
+      const message = insertError.message.toLowerCase();
+      setAdmissionFormError(
+        message.includes('duplicate') || message.includes('unique')
+          ? 'Aquest alumne ja té un expedient per al curs acadèmic seleccionat.'
+          : 'No s’ha pogut crear l’expedient: ' + insertError.message
+      );
+      setSavingAdmission(false);
+      return;
+    }
+
+    setShowAdmissionForm(false);
+    setSelectedCourseOfferingId('');
+    setNewAdmissionStatus('Nou contacte');
+    setNewAdmissionPlaceType('ORDINARIA');
+    await openPupilProfile(selectedPupil);
+    setSavingAdmission(false);
+  }
+
+  async function loadPupils() {
+    if (!supabase) {
+      setError('No hi ha connexió configurada amb Supabase.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const { data, error: queryError } = await supabase
+      .from('pupils')
+      .select('id, first_name, last_name, birth_date, current_school, notes, family_id, address, postal_code, city')
+      .order('last_name', { ascending: true });
+    if (queryError) {
+      setError('No s’ha pogut consultar la taula d’alumnes: ' + queryError.message);
+      setPupils([]);
+    } else {
+      setPupils((data ?? []) as Pupil[]);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadPupils(); }, []);
+
+  useEffect(() => {
+    if (!openPupilId || loading) return;
+    const pupil = pupils.find(item => item.id === openPupilId);
+    if (pupil) {
+      void openPupilProfile(pupil);
+    } else {
+      setError('No s’ha trobat l’alumne seleccionat a la llista d’expedients.');
+    }
+    onOpenPupilHandled();
+  }, [openPupilId, loading, pupils]);
+
+  async function handleCreatePupil(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSaving(true);
+    setFormError('');
+    const newPupil = {
+      first_name: firstName.trim(),
+      last_name: lastName.trim(),
+      birth_date: birthDate || null,
+      current_school: currentSchool.trim() || null,
+      notes: notes.trim() || null,
+    };
+    const { error: insertError } = await supabase.from('pupils').insert(newPupil);
+    if (insertError) {
+      setFormError('No s’ha pogut desar l’alumne: ' + insertError.message);
+    } else {
+      setFirstName('');
+      setLastName('');
+      setBirthDate('');
+      setCurrentSchool('');
+      setNotes('');
+      setShowForm(false);
+      await loadPupils();
+    }
+    setSaving(false);
+  }
+
+  const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
+  const filteredPupils = pupils.filter(pupil =>
+    `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(normalizedSearch)
+  );
+
+  return (
+    <section className="card pupils-panel">
+      <div className="pupils-toolbar">
+        <div>
+          <h3>Alumnes registrats</h3>
+          <p>Consulta i alta inicial d’alumnes a Supabase. Encara no es poden editar ni eliminar registres.</p>
+        </div>
+        <div className="pupils-actions">
+          <div className="pupils-search">
+            <Search size={17} />
+            <input aria-label="Cercar alumne" placeholder="Cercar per nom o cognoms…" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
+          </div>
+          <button className="primary" type="button" onClick={() => { setShowForm(!showForm); setFormError(''); }}>
+            <Plus size={16} /> {showForm ? 'Tancar formulari' : 'Nou alumne'}
+          </button>
+        </div>
+      </div>
+
+      {showForm && (
+        <form className="pupil-form" onSubmit={handleCreatePupil}>
+          <h3>Donar d’alta un alumne de prova</h3>
+          <p>En aquesta primera alta no vincularem encara cap família. Ho farem en el pas següent.</p>
+          <div className="pupil-form-grid">
+            <label>Nom *
+              <input required maxLength={100} value={firstName} onChange={event => setFirstName(event.target.value)} />
+            </label>
+            <label>Cognoms *
+              <input required maxLength={150} value={lastName} onChange={event => setLastName(event.target.value)} />
+            </label>
+            <label>Data de naixement
+              <input type="date" value={birthDate} onChange={event => setBirthDate(event.target.value)} />
+            </label>
+            <label>Escola actual
+              <input maxLength={200} value={currentSchool} onChange={event => setCurrentSchool(event.target.value)} />
+            </label>
+            <label className="pupil-notes-field">Observacions
+              <textarea rows={3} maxLength={2000} placeholder="Informació complementària (opcional)" value={notes} onChange={event => setNotes(event.target.value)} />
+            </label>
+          </div>
+          {formError && <div className="auth-error" role="alert">{formError}</div>}
+          <div className="pupil-form-actions">
+            <button className="secondary" type="button" onClick={() => { setShowForm(false); setFormError(''); }}>Cancel·lar</button>
+            <button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar alumne'}</button>
+          </div>
+        </form>
+      )}
+
+      {selectedPupil && (
+        <section className="pupil-profile" aria-label="Fitxa individual de l’alumne">
+          <div className="pupil-profile-header">
+            <div>
+              <span className="pupil-profile-kicker">FITXA INDIVIDUAL</span>
+              <h3>{selectedPupil.first_name} {selectedPupil.last_name}</h3>
+              <p>Informació bàsica i expedients d’admissió</p>
+            </div>
+            <button className="secondary" type="button" onClick={() => setSelectedPupil(null)}>Tancar fitxa</button>
+          </div>
+          <div className="pupil-profile-grid">
+            <div><small>Nom</small><b>{selectedPupil.first_name}</b></div>
+            <div><small>Cognoms</small><b>{selectedPupil.last_name}</b></div>
+            <div><small>Data de naixement</small><b>{selectedPupil.birth_date ? new Date(selectedPupil.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : 'No indicada'}</b></div>
+            <div><small>Escola actual</small><b>{selectedPupil.current_school || 'No indicada'}</b></div>
+            <div className="pupil-profile-notes"><small>Observacions</small><p>{selectedPupil.notes || 'Encara no hi ha observacions.'}</p></div>
+          </div>
+          <div className="pupil-family-section">
+            <div className="pupil-admissions-heading">
+              <h4>Residència de l’infant</h4>
+            </div>
+            <form className="pupil-form pupil-family-form" onSubmit={handleSaveResidence}>
+              <div className="pupil-form-grid">
+                <label className="pupil-notes-field">Adreça de residència
+                  <input maxLength={250} value={address} onChange={event => setAddress(event.target.value)} placeholder="Carrer i número" />
+                </label>
+                <label>Codi postal
+                  <input maxLength={12} value={postalCode} onChange={event => setPostalCode(event.target.value)} />
+                </label>
+                <label>Població
+                  <input maxLength={100} value={city} onChange={event => setCity(event.target.value)} />
+                </label>
+              </div>
+              {residenceMessage && <p className="pupils-status">{residenceMessage}</p>}
+              <div className="pupil-form-actions">
+                <button className="primary" type="submit" disabled={savingResidence}>{savingResidence ? 'Desant…' : 'Desar residència'}</button>
+              </div>
+            </form>
+          </div>
+
+          <div className="pupil-family-section">
+            <div className="pupil-admissions-heading">
+              <h4>Família i contactes</h4>
+              <button className="primary" type="button" onClick={() => { setShowGuardianForm(value => !value); setGuardianFormError(''); }}>
+                <Plus size={15} /> {showGuardianForm ? 'Tancar formulari' : 'Afegir mare, pare o tutor'}
+              </button>
+            </div>
+            {familyLoading ? <p className="pupils-status">Carregant dades familiars…</p> : familyError ? (
+              <div className="auth-error" role="alert">{familyError}</div>
+            ) : (
+              <>
+                <div className="pupil-family-name">
+                  <label>Nom de la família
+                    <input maxLength={150} value={familyName} onChange={event => setFamilyName(event.target.value)} disabled={Boolean(familyRecord)} />
+                  </label>
+                  {familyRecord && <small>Família vinculada</small>}
+                </div>
+                {guardians.length === 0 ? <p className="pupils-status">Encara no hi ha cap contacte familiar vinculat a aquest alumne.</p> : (
+                  <div className="pupil-guardian-list">
+                    {guardians.map(guardian => (
+                      <div className="pupil-guardian-item" key={guardian.id}>
+                        <div><small>{guardian.relationship || 'Tutor legal'}{guardian.is_primary ? ' · Contacte principal' : ''}</small><b>{guardian.first_name} {guardian.last_name || ''}</b></div>
+                        <div><small>Telèfon</small><b>{guardian.phone || 'No indicat'}</b></div>
+                        <div><small>Correu electrònic</small><b>{guardian.email || 'No indicat'}</b></div>
+                        <div className="pupil-guardian-actions">
+                          <button className="secondary" type="button" onClick={() => startEditingGuardian(guardian)}>Editar contacte</button>
+                        </div>
+                        {editingGuardianId === guardian.id && (
+                          <form className="pupil-form guardian-form guardian-edit-form" onSubmit={handleUpdateGuardian}>
+                            <h4>Editar contacte familiar</h4>
+                            <div className="pupil-form-grid">
+                              <label>Relació amb l’infant *
+                                <select value={guardianRelationship} onChange={event => setGuardianRelationship(event.target.value)}>
+                                  <option>Mare</option><option>Pare</option><option>Tutor/a legal</option><option>Altres</option>
+                                </select>
+                              </label>
+                              <label>Nom *
+                                <input required maxLength={100} value={guardianFirstName} onChange={event => setGuardianFirstName(event.target.value)} />
+                              </label>
+                              <label>Cognoms
+                                <input maxLength={150} value={guardianLastName} onChange={event => setGuardianLastName(event.target.value)} />
+                              </label>
+                              <label>Telèfon mòbil
+                                <input type="tel" maxLength={30} value={guardianPhone} onChange={event => setGuardianPhone(event.target.value)} />
+                              </label>
+                              <label>Correu electrònic
+                                <input type="email" maxLength={254} value={guardianEmail} onChange={event => setGuardianEmail(event.target.value)} />
+                              </label>
+                            </div>
+                            <label className="guardian-primary-check">
+                              <input type="checkbox" checked={guardianPrimary} onChange={event => setGuardianPrimary(event.target.checked)} />
+                              Contacte principal d’aquest alumne
+                            </label>
+                            {guardianFormError && <div className="auth-error" role="alert">{guardianFormError}</div>}
+                            <div className="pupil-form-actions">
+                              <button className="secondary" type="button" onClick={cancelEditingGuardian}>Cancel·lar</button>
+                              <button className="primary" type="submit" disabled={savingGuardian}>{savingGuardian ? 'Desant…' : 'Desar canvis'}</button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            {showGuardianForm && (
+              <form className="pupil-form guardian-form" onSubmit={handleAddGuardian}>
+                <h4>Afegir contacte familiar</h4>
+                {!familyRecord && <label>Nom de la família *
+                  <input required maxLength={150} value={familyName} onChange={event => setFamilyName(event.target.value)} />
+                </label>}
+                <div className="pupil-form-grid">
+                  <label>Relació amb l’infant *
+                    <select value={guardianRelationship} onChange={event => setGuardianRelationship(event.target.value)}>
+                      <option>Mare</option><option>Pare</option><option>Tutor/a legal</option><option>Altres</option>
+                    </select>
+                  </label>
+                  <label>Nom *
+                    <input required maxLength={100} value={guardianFirstName} onChange={event => setGuardianFirstName(event.target.value)} />
+                  </label>
+                  <label>Cognoms
+                    <input maxLength={150} value={guardianLastName} onChange={event => setGuardianLastName(event.target.value)} />
+                  </label>
+                  <label>Telèfon mòbil
+                    <input type="tel" maxLength={30} value={guardianPhone} onChange={event => setGuardianPhone(event.target.value)} />
+                  </label>
+                  <label>Correu electrònic
+                    <input type="email" maxLength={254} value={guardianEmail} onChange={event => setGuardianEmail(event.target.value)} />
+                  </label>
+                </div>
+                <label className="guardian-primary-check">
+                  <input type="checkbox" checked={guardianPrimary} onChange={event => setGuardianPrimary(event.target.checked)} />
+                  Contacte principal d’aquest alumne
+                </label>
+                {guardianFormError && <div className="auth-error" role="alert">{guardianFormError}</div>}
+                <div className="pupil-form-actions">
+                  <button className="secondary" type="button" onClick={() => { setShowGuardianForm(false); setGuardianFormError(''); }}>Cancel·lar</button>
+                  <button className="primary" type="submit" disabled={savingGuardian}>{savingGuardian ? 'Desant…' : 'Desar contacte'}</button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          <div className="pupil-family-section pupil-siblings-section">
+            <div className="pupil-admissions-heading">
+              <h4>Germans i família compartida</h4>
+            </div>
+            {!familyRecord ? (
+              <p className="pupils-status">Per vincular germans, primer cal crear la família afegint almenys un contacte familiar.</p>
+            ) : (
+              <>
+                <p className="pupil-siblings-intro">Els alumnes vinculats a aquesta família comparteixen les dades dels contactes familiars, però mantenen fitxes i expedients independents.</p>
+                <div className="pupil-siblings-list">
+                  {pupils.filter(pupil => pupil.id !== selectedPupil.id && pupil.family_id === familyRecord.id).length === 0 ? (
+                    <p className="pupils-status">Encara no hi ha cap altre alumne vinculat a aquesta família.</p>
+                  ) : (
+                    pupils.filter(pupil => pupil.id !== selectedPupil.id && pupil.family_id === familyRecord.id).map(sibling => (
+                      <div className="pupil-sibling-item" key={sibling.id}>
+                        <div><b>{sibling.first_name} {sibling.last_name}</b><small>{sibling.birth_date ? new Date(sibling.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : 'Data de naixement no indicada'}</small></div>
+                        <span>Família compartida</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <label className="pupil-sibling-search">Cercar un alumne existent per vincular-lo
+                  <input
+                    value={siblingSearch}
+                    onChange={event => { setSiblingSearch(event.target.value); setSiblingError(''); setSiblingMessage(''); }}
+                    placeholder="Escriu el nom o els cognoms…"
+                  />
+                </label>
+                {siblingSearch.trim() && (
+                  <div className="pupil-sibling-candidates">
+                    {pupils.filter(pupil =>
+                      pupil.id !== selectedPupil.id &&
+                      (pupil.family_id === null || pupil.family_id === familyRecord.id) &&
+                      `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(siblingSearch.trim().toLocaleLowerCase('ca'))
+                    ).length === 0 ? (
+                      <p className="pupils-status">No s’han trobat alumnes disponibles. Els alumnes vinculats a una altra família no es mostren per evitar canvis accidentals.</p>
+                    ) : (
+                      pupils.filter(pupil =>
+                        pupil.id !== selectedPupil.id &&
+                        (pupil.family_id === null || pupil.family_id === familyRecord.id) &&
+                        `${pupil.first_name} ${pupil.last_name}`.toLocaleLowerCase('ca').includes(siblingSearch.trim().toLocaleLowerCase('ca'))
+                      ).map(sibling => (
+                        <div className="pupil-sibling-candidate" key={sibling.id}>
+                          <span>{sibling.first_name} {sibling.last_name}</span>
+                          {sibling.family_id === familyRecord.id ? (
+                            <small>Ja forma part d’aquesta família</small>
+                          ) : (
+                            <button className="secondary" type="button" disabled={linkingSiblingId === sibling.id} onClick={() => void handleLinkSibling(sibling)}>
+                              {linkingSiblingId === sibling.id ? 'Vinculant…' : 'Vincular com a germà/ana'}
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+                {siblingError && <div className="auth-error" role="alert">{siblingError}</div>}
+                {siblingMessage && <p className="pupil-sibling-success">{siblingMessage}</p>}
+              </>
+            )}
+          </div>
+
+          <div className="pupil-admissions">
+            <div className="pupil-admissions-heading">
+              <h4>Cursos sol·licitats i expedients</h4>
+              <button className="primary" type="button" onClick={() => {
+                setShowAdmissionForm(value => !value);
+                setAdmissionFormError('');
+                if (!showAdmissionForm) void loadAdmissionCatalog();
+              }}>
+                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nou expedient'}
+              </button>
+            </div>
+            {showAdmissionForm && (
+              <form className="admission-form" onSubmit={handleCreateAdmission}>
+                <p>Nou expedient per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
+                {catalogLoading ? <p className="pupils-status">Carregant cursos disponibles…</p> : catalogError ? (
+                  <div className="auth-error" role="alert">{catalogError}</div>
+                ) : (
+                  <div className="admission-form-grid">
+                    <label>Curs acadèmic *
+                      <select required value={selectedAcademicYearId} onChange={event => {
+                        setSelectedAcademicYearId(event.target.value);
+                        setSelectedCourseOfferingId('');
+                      }}>
+                        {academicYears.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}
+                      </select>
+                    </label>
+                    <label>Curs sol·licitat *
+                      <select required value={selectedCourseOfferingId} onChange={event => setSelectedCourseOfferingId(event.target.value)}>
+                        <option value="">Selecciona un curs</option>
+                        {courseOfferings.filter(offering => offering.academic_year_id === selectedAcademicYearId).map(offering => (
+                          <option key={offering.id} value={offering.id}>{offering.course_name} · {offering.stage}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Estat inicial *
+                      <select required value={newAdmissionStatus} onChange={event => setNewAdmissionStatus(event.target.value)}>
+                        {admissionStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+                      </select>
+                    </label>
+                    <label>Categoria de plaça *
+                      <select required value={newAdmissionPlaceType} onChange={event => setNewAdmissionPlaceType(event.target.value)}>
+                        <option value="A">Tipus A</option>
+                        <option value="B">Tipus B</option>
+                        <option value="ORDINARIA">Ordinària</option>
+                      </select>
+                    </label>
+                    <label>Data del primer contacte *
+                      <input type="date" required value={firstContactDate} onChange={event => setFirstContactDate(event.target.value)} />
+                    </label>
+                  </div>
+                )}
+                {admissionFormError && <div className="auth-error" role="alert">{admissionFormError}</div>}
+                <div className="pupil-form-actions">
+                  <button className="secondary" type="button" onClick={() => { setShowAdmissionForm(false); setAdmissionFormError(''); }}>Cancel·lar</button>
+                  <button className="primary" type="submit" disabled={savingAdmission || catalogLoading || Boolean(catalogError) || courseOfferings.filter(offering => offering.academic_year_id === selectedAcademicYearId).length === 0}>
+                    {savingAdmission ? 'Desant…' : 'Crear expedient'}
+                  </button>
+                </div>
+              </form>
+            )}
+            {admissionsLoading ? <p className="pupils-status">Carregant expedients…</p> :
+              admissionsError ? <div className="auth-error" role="alert">{admissionsError}</div> :
+              admissions.length === 0 ? <p>Aquest alumne encara no té cap expedient d’admissió associat.</p> :
+              <div className="pupil-admission-list">
+                {admissions.map(admission => (
+                  <div className="pupil-admission-card" key={admission.id}>
+                    <div className="pupil-admission-item">
+                      <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
+                      <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
+                      <div><small>Estat</small><b>{admission.status}</b></div>
+                      <div><small>Tipus de plaça sol·licitada</small><select aria-label="Tipus de plaça sol·licitada" value={admission.place_type || 'ORDINARIA'} onChange={async event => { const nextType = event.target.value; if (!supabase) return; const { error } = await supabase.from('admissions').update({ place_type: nextType }).eq('id', admission.id); if (error) { window.alert('No s’ha pogut desar el tipus de plaça: ' + error.message); return; } setAdmissions(current => current.map(item => item.id === admission.id ? { ...item, place_type: nextType } : item)); }}><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select></div>
+                      {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
+                    </div>
+                    <div className="interviews-panel">
+                      <div className="pupil-admissions-heading">
+                        <h5>Entrevistes d’aquest expedient</h5>
+                        <button className="secondary" type="button" onClick={() => {
+                          setShowInterviewFormFor(current => current === admission.id ? null : admission.id);
+                          setInterviewFormError('');
+                          setInterviewPrimary(!(interviews.some(item => item.admission_id === admission.id && item.is_primary)));
+                        }}><Plus size={14} /> {showInterviewFormFor === admission.id ? 'Tancar' : 'Nova entrevista'}</button>
+                      </div>
+                      {interviewsLoading ? <p className="pupils-status">Carregant entrevistes…</p> : interviewsError ? <div className="auth-error" role="alert">{interviewsError}</div> : (
+                        interviews.filter(item => item.admission_id === admission.id).length === 0
+                          ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest expedient.</p>
+                          : <div className="interview-list">{interviews.filter(item => item.admission_id === admission.id).map(item => (
+                            <article className="interview-card" key={item.id}>
+                              <div className="interview-card-header">
+                                <div className="interview-date-block">
+                                  <small>DATA DE L’ENTREVISTA</small>
+                                  <strong>{item.interview_date ? new Date(item.interview_date).toLocaleString('ca-ES', { dateStyle: 'full', timeStyle: 'short' }) : 'Data no indicada'}</strong>
+                                </div>
+                                <span className={`interview-type ${item.is_primary ? 'is-primary' : ''}`}>{item.is_primary ? 'Principal' : 'Addicional'}</span>
+                              </div>
+                              <div className="interview-card-meta">
+                                <div><small>ENTREVISTADOR/A</small><b>{item.interviewer || 'No indicat'}</b></div>
+                              </div>
+                              {item.observations && <div className="interview-observations-view"><small>OBSERVACIONS</small><p>{item.observations}</p></div>}
+                              <div className="interview-item-actions">
+                                <button className="secondary interview-edit-button" type="button" onClick={() => startEditingInterview(item)} disabled={savingInterview}>Editar</button>
+                              </div>
+                            </article>
+                          ))}</div>
+                      )}
+                      {showInterviewFormFor === admission.id && (
+                        <form className="admission-form interview-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
+                          <p>{editingInterviewId ? 'Editar entrevista' : 'Registrar una entrevista'} vinculada a <b>{admission.academic_year_name}</b> · <b>{admission.course_name}</b>.</p>
+                          <div className="admission-form-grid">
+                            <label>Data i hora
+                              <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
+                            </label>
+                            <label>Entrevistador/a
+                              <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} placeholder="Nom de qui fa l’entrevista" />
+                            </label>
+                            <label className="interview-observations">Observacions
+                              <textarea rows={4} maxLength={5000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} placeholder="Resum de l’entrevista i acords de seguiment…" />
+                            </label>
+                          </div>
+                          <label className="guardian-primary-check"><input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} /> Marcar com a entrevista principal</label>
+                          {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
+                          <div className="pupil-form-actions">
+                            <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : editingInterviewId ? 'Desar canvis' : 'Desar entrevista'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                    <div className="activities-panel">
+                      <div className="pupil-admissions-heading">
+                        <h5>Historial i seguiment</h5>
+                        <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(current => current === admission.id ? null : admission.id); setActivityFormError(''); }}><Plus size={14} /> {showActivityFormFor === admission.id ? 'Tancar' : 'Afegir actuació'}</button>
+                      </div>
+                      {activitiesLoading ? <p className="pupils-status">Carregant historial…</p> : activitiesError ? <div className="auth-error" role="alert">{activitiesError}</div> : (
+                        activities.filter(item => item.admission_id === admission.id).length === 0
+                          ? <p className="pupils-status">Encara no hi ha actuacions registrades en aquest expedient.</p>
+                          : <div className="activity-timeline">{activities.filter(item => item.admission_id === admission.id).map(item => (
+                            <article className={`activity-entry ${item.completed ? 'is-completed' : 'is-pending'}`} key={item.id}>
+                              <div className="activity-entry-marker" />
+                              <div className="activity-entry-content">
+                                <div className="activity-entry-heading">
+                                  <div><b>{item.activity_type}</b><small>{item.activity_date ? new Date(item.activity_date).toLocaleString('ca-ES', { dateStyle: 'medium', timeStyle: 'short' }) : 'Data no indicada'}</small></div>
+                                  <span className={`activity-status ${item.completed ? 'done' : 'pending'}`}>{item.completed ? 'Feta' : 'Pendent'}</span>
+                                </div>
+                                {item.description && <p>{item.description}</p>}
+                                {item.activity_type === 'Tasques pendents' && <button type="button" className="activity-toggle" onClick={() => void toggleActivityCompleted(item)}>{item.completed ? 'Tornar a marcar com a pendent' : 'Marcar com a feta'}</button>}
+                              </div>
+                            </article>
+                          ))}</div>
+                      )}
+                      {showActivityFormFor === admission.id && (
+                        <form className="admission-form activity-form" onSubmit={event => void handleCreateActivity(event, admission.id)}>
+                          <p>Registra una trucada, un correu, una visita, una reunió, una nota o una tasca de seguiment.</p>
+                          <div className="admission-form-grid">
+                            <label>Tipus d’actuació
+                              <select value={activityType} onChange={event => setActivityType(event.target.value)}>
+                                <option>Trucada</option><option>Correu electrònic</option><option>Visita</option><option>Reunió</option><option>Nota</option><option>Tasques pendents</option>
+                              </select>
+                            </label>
+                            <label>Data i hora
+                              <input type="datetime-local" value={activityDate} onChange={event => setActivityDate(event.target.value)} />
+                            </label>
+                            <label className="activity-description">Descripció
+                              <textarea rows={3} maxLength={3000} value={activityDescription} onChange={event => setActivityDescription(event.target.value)} placeholder="Què s’ha fet o quina acció queda pendent?" />
+                            </label>
+                          </div>
+                          {activityFormError && <div className="auth-error" role="alert">{activityFormError}</div>}
+                          <div className="pupil-form-actions">
+                            <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(null); setActivityFormError(''); }}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingActivity}>{savingActivity ? 'Desant…' : 'Desar actuació'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            }
+          </div>
+          <div className="pupil-profile-footer">Les entrevistes es registren dins de l’expedient acadèmic corresponent. Evita incloure-hi informació especialment sensible o innecessària.</div>
+        </section>
+      )}
+
+      {loading ? (
+        <p className="pupils-status">Carregant alumnes…</p>
+      ) : error ? (
+        <div className="auth-error" role="alert">{error}</div>
+      ) : filteredPupils.length === 0 ? (
+        <div className="pupils-empty">
+          <Users size={28} />
+          <b>{pupils.length === 0 ? 'Encara no hi ha alumnes registrats' : 'No s’han trobat alumnes'}</b>
+          <p>{pupils.length === 0
+            ? 'La taula pupils és buida. Pots crear un registre fictici per comprovar el funcionament del formulari.'
+            : 'Prova de cercar amb un altre nom o cognom.'}</p>
+        </div>
+      ) : (
+        <div className="pupils-table-wrap">
+          <table className="pupils-table">
+            <thead><tr><th>Nom i cognoms</th><th>Data de naixement</th><th>Escola actual</th></tr></thead>
+            <tbody>
+              {filteredPupils.map(pupil => (
+                <tr key={pupil.id}>
+                  <td><button className="pupil-name-link" type="button" onClick={() => void openPupilProfile(pupil)}>{pupil.first_name} {pupil.last_name}</button></td>
+                  <td>{pupil.birth_date ? new Date(pupil.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+                  <td>{pupil.current_school || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="pupils-count">{filteredPupils.length} alumnes</div>
+    </section>
+  );
+}
+
+
+type PlaceOffer = {
+  id: string;
+  academic_year_id: string;
+  course_offering_id: string;
+  places_a: number;
+  places_b: number;
+  places_ordinary: number;
+};
+
+type PlaceAdmission = {
+  id: string;
+  pupil_id: string;
+  course_offering_id: string | null;
+  status: string;
+  place_type: string | null;
+  pre_registration_date: string | null;
+  enrollment_date: string | null;
+};
+
+type PlacePupil = { id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null };
+
+type GlobalInterviewRow = {
+  id: string;
+  admission_id: string;
+  pupil_id: string;
+  interview_date: string | null;
+  is_primary: boolean;
+  interviewer: string | null;
+  observations: string | null;
+  pupil_name: string;
+  course_name: string;
+  academic_year: string;
+  admission_status: string;
+  place_type: string | null;
+};
+
+function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => void }) {
+  const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
+  const [courseFilter, setCourseFilter] = useState('Tots');
+  const [placeFilter, setPlaceFilter] = useState('Tots');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => { void load(); }, []);
+
+  async function load() {
+    if (!supabase) {
+      setError('No hi ha connexió amb Supabase.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+
+    const { data: interviewRows, error: interviewError } = await supabase
+      .from('interviews')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .order('interview_date', { ascending: false, nullsFirst: false });
+
+    if (interviewError) {
+      setError('No s’han pogut consultar les entrevistes: ' + interviewError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const allInterviews = interviewRows ?? [];
+    if (allInterviews.length === 0) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    // Mostrem totes les entrevistes registrades, no només la més recent
+    // de cada expedient.
+    const admissionIds = [...new Set(allInterviews.map(item => item.admission_id).filter(Boolean))];
+
+    const { data: admissions, error: admissionError } = await supabase
+      .from('admissions')
+      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type')
+      .in('id', admissionIds);
+
+    if (admissionError) {
+      setError('No s’han pogut consultar els expedients: ' + admissionError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const admissionRows = admissions ?? [];
+    const pupilIds = [...new Set(admissionRows.map(item => item.pupil_id).filter(Boolean))];
+    const offeringIds = [...new Set(admissionRows.map(item => item.course_offering_id).filter(Boolean))];
+    const yearIds = [...new Set(admissionRows.map(item => item.academic_year_id).filter(Boolean))];
+
+    const [pupilsRes, offeringsRes, yearsRes] = await Promise.all([
+      pupilIds.length
+        ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds)
+        : Promise.resolve({ data: [], error: null } as any),
+      offeringIds.length
+        ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds)
+        : Promise.resolve({ data: [], error: null } as any),
+      yearIds.length
+        ? supabase.from('academic_years').select('id, name').in('id', yearIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+
+    const lookupError = pupilsRes.error || offeringsRes.error || yearsRes.error;
+    if (lookupError) {
+      setError('No s’han pogut completar les dades del llistat: ' + lookupError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const pupilMap = new Map((pupilsRes.data ?? []).map((item: any) => [item.id, {
+      id: item.id,
+      name: `${item.first_name} ${item.last_name}`.trim(),
+    }]));
+    const offeringMap = new Map((offeringsRes.data ?? []).map((item: any) => [item.id, item.course_name]));
+    const yearMap = new Map((yearsRes.data ?? []).map((item: any) => [item.id, item.name]));
+    const admissionMap = new Map(admissionRows.map((item: any) => [item.id, item]));
+
+    const mappedRows: GlobalInterviewRow[] = allInterviews.flatMap((interview: any) => {
+      const admission: any = admissionMap.get(interview.admission_id);
+      if (!admission?.pupil_id) return [];
+      const pupil: any = pupilMap.get(admission.pupil_id);
+      return [{
+        ...interview,
+        pupil_id: admission.pupil_id,
+        pupil_name: pupil?.name || 'Alumne no trobat',
+        course_name: offeringMap.get(admission.course_offering_id) || 'Curs no especificat',
+        academic_year: yearMap.get(admission.academic_year_id) || '—',
+        admission_status: admission.status || '—',
+        place_type: admission.place_type || null,
+      }];
+    });
+
+    mappedRows.sort((a, b) => {
+      const dateA = a.interview_date ? new Date(a.interview_date).getTime() : 0;
+      const dateB = b.interview_date ? new Date(b.interview_date).getTime() : 0;
+      return dateB - dateA;
+    });
+    setRows(mappedRows);
+    setLoading(false);
+  }
+
+  const courses = [...new Set(rows.map(row => row.course_name))].sort((a, b) => a.localeCompare(b, 'ca'));
+  const filtered = rows.filter(row =>
+    (courseFilter === 'Tots' || row.course_name === courseFilter) &&
+    (placeFilter === 'Tots' || row.place_type === placeFilter)
+  );
+  const uniquePupils = new Set(filtered.map(row => row.pupil_id)).size;
+
+  return <section className="global-interviews">
+    <div className="pupils-toolbar">
+      <div>
+        <h3>Seguiment global d’entrevistes</h3>
+        <p>Una fila per cada entrevista registrada. Per modificar dades, obre l’expedient de l’alumne.</p>
+      </div>
+      <div className="interviews-filters">
+        <label className="course-filter">Filtra per curs
+          <select value={courseFilter} onChange={event => setCourseFilter(event.target.value)}>
+            <option value="Tots">Tots els cursos</option>
+            {courses.map(course => <option key={course} value={course}>{course}</option>)}
+          </select>
+        </label>
+        <label className="course-filter">Filtra per tipus de plaça
+          <select value={placeFilter} onChange={event => setPlaceFilter(event.target.value)}>
+            <option value="Tots">Tots els tipus</option>
+            <option value="A">Tipus A</option>
+            <option value="B">Tipus B</option>
+            <option value="ORDINARIA">Ordinària</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    <div className="stats interview-stats">
+      <section className="card"><small>Entrevistes registrades</small><h2>{filtered.length}</h2></section>
+      <section className="card"><small>Alumnes</small><h2>{uniquePupils}</h2></section>
+      <section className="card"><small>Entrevistes principals</small><h2>{filtered.filter(row => row.is_primary).length}</h2></section>
+      <section className="card"><small>Entrevistes addicionals</small><h2>{filtered.filter(row => !row.is_primary).length}</h2></section>
+    </div>
+
+    {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? (
+      <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes als expedients, apareixeran en aquesta taula.</p></div>
+    ) : (
+      <div className="pupils-table-wrap">
+        <table className="pupils-table global-interviews-table">
+          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
+          <tbody>{filtered.map(row => (
+            <tr key={row.id}>
+              <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
+              <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
+              <td>{row.course_name}</td>
+              <td>{row.academic_year}</td>
+              <td>{row.interviewer || '—'}</td>
+              <td>{row.is_primary ? 'Principal' : 'Addicional'}</td>
+              <td>{row.admission_status}</td>
+              <td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
+              <td className="interview-observations">{row.observations || '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    )}
+  </section>;
+}
+
+function PlacesSection({ role }: { role: string }) {
+  const [years, setYears] = useState<AcademicYearOption[]>([]);
+  const [yearId, setYearId] = useState('');
+  const [offerings, setOfferings] = useState<CourseOfferingOption[]>([]);
+  const [offers, setOffers] = useState<PlaceOffer[]>([]);
+  const [admissions, setAdmissions] = useState<PlaceAdmission[]>([]);
+  const [pupils, setPupils] = useState<PlacePupil[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [editingCourse, setEditingCourse] = useState<string | null>(null);
+  const [placesA, setPlacesA] = useState('0');
+  const [placesB, setPlacesB] = useState('0');
+  const [placesOrdinary, setPlacesOrdinary] = useState('0');
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const isAdmin = role === 'admin';
+
+  async function loadData(requestedYearId?: string) {
+    if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
+    setLoading(true); setError(''); setMessage('');
+    const { data: yearRows, error: yearError } = await supabase.from('academic_years')
+      .select('id, name, is_active').order('start_date', { ascending: false });
+    if (yearError) { setError('No s’han pogut carregar els cursos acadèmics: ' + yearError.message); setLoading(false); return; }
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    setYears(yearOptions);
+    const activeYear = yearOptions.find(y => y.is_active) || yearOptions[0];
+    const currentYearId = requestedYearId && yearOptions.some(y => y.id === requestedYearId) ? requestedYearId : (yearId && yearOptions.some(y => y.id === yearId) ? yearId : (activeYear?.id || ''));
+    setYearId(currentYearId);
+    if (!currentYearId) { setOfferings([]); setOffers([]); setAdmissions([]); setPupils([]); setLoading(false); return; }
+
+    const [{ data: offeringRows, error: offeringError }, { data: offerRows, error: offerError }, { data: admissionRows, error: admissionError }] = await Promise.all([
+      supabase.from('course_offerings').select('id, academic_year_id, course_name, stage')
+        .eq('academic_year_id', currentYearId).order('course_name', { ascending: true }),
+      supabase.from('course_place_offers').select('id, academic_year_id, course_offering_id, places_a, places_b, places_ordinary')
+        .eq('academic_year_id', currentYearId),
+      supabase.from('admissions').select('id, pupil_id, course_offering_id, status, place_type, pre_registration_date, enrollment_date')
+        .eq('academic_year_id', currentYearId)
+    ]);
+    if (offeringError || offerError || admissionError) {
+      setError('No s’han pogut carregar les dades de places: ' + (offeringError?.message || offerError?.message || admissionError?.message));
+      setLoading(false); return;
+    }
+    const admissionRowsTyped = (admissionRows ?? []) as PlaceAdmission[];
+    const pupilIds = [...new Set(admissionRowsTyped.map(a => a.pupil_id))];
+    let pupilRows: PlacePupil[] = [];
+    if (pupilIds.length) {
+      const { data, error: pupilError } = await supabase.from('pupils')
+        .select('id, first_name, last_name, birth_date, current_school').in('id', pupilIds);
+      if (pupilError) { setError('No s’han pogut carregar els alumnes dels expedients: ' + pupilError.message); setLoading(false); return; }
+      pupilRows = (data ?? []) as PlacePupil[];
+    }
+    setOfferings((offeringRows ?? []) as CourseOfferingOption[]);
+    setOffers((offerRows ?? []) as PlaceOffer[]);
+    setAdmissions(admissionRowsTyped);
+    setPupils(pupilRows);
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadData(); }, []);
+
+  function countsFor(courseId: string) {
+    const rows = admissions.filter(a => a.course_offering_id === courseId);
+    const formal = rows.filter(a => a.status === 'Preinscripció' || a.status === 'Matrícula formalitzada' || Boolean(a.pre_registration_date) || Boolean(a.enrollment_date));
+    return {
+      open: rows.length - formal.length,
+      pre: formal.length,
+      enrolled: formal.filter(a => a.status === 'Matrícula formalitzada' || Boolean(a.enrollment_date)).length,
+      byType: {
+        A: formal.filter(a => a.place_type === 'A').length,
+        B: formal.filter(a => a.place_type === 'B').length,
+        ORDINARIA: formal.filter(a => a.place_type === 'ORDINARIA').length,
+      }
+    };
+  }
+
+  function startEdit(courseId: string) {
+    const offer = offers.find(o => o.course_offering_id === courseId);
+    setEditingCourse(courseId);
+    setPlacesA(String(offer?.places_a ?? 0));
+    setPlacesB(String(offer?.places_b ?? 0));
+    setPlacesOrdinary(String(offer?.places_ordinary ?? 0));
+    setError(''); setMessage('');
+  }
+
+  async function saveOffer(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !editingCourse) return;
+    const a = Number(placesA), b = Number(placesB), ordinary = Number(placesOrdinary);
+    if (![a,b,ordinary].every(n => Number.isInteger(n) && n >= 0)) { setError('Introdueix nombres enters iguals o superiors a zero.'); return; }
+    const counts = countsFor(editingCourse);
+    if (a < counts.byType.A || b < counts.byType.B || ordinary < counts.byType.ORDINARIA) {
+      setError('No pots reduir una categoria per sota de les preinscripcions formalitzades que ja té assignades.');
+      return;
+    }
+    setSaving(true); setError(''); setMessage('');
+    const existing = offers.find(o => o.course_offering_id === editingCourse);
+    const payload = { academic_year_id: yearId, course_offering_id: editingCourse, places_a: a, places_b: b, places_ordinary: ordinary };
+    const result = existing
+      ? await supabase.from('course_place_offers').update(payload).eq('id', existing.id)
+      : await supabase.from('course_place_offers').insert(payload);
+    if (result.error) { setError('No s’ha pogut desar l’oferta: ' + result.error.message); setSaving(false); return; }
+    setEditingCourse(null); setMessage('Oferta de places desada. El canvi ha quedat registrat a l’historial.');
+    await loadData(); setSaving(false);
+  }
+
+  async function convertUnusedPlaces(courseId: string) {
+    if (!supabase || !isAdmin) return;
+    const offer = offers.find(o => o.course_offering_id === courseId);
+    if (!offer) { setError('Primer cal definir l’oferta de places d’aquest curs.'); return; }
+    const counts = countsFor(courseId);
+    const freeA = Math.max(0, offer.places_a - counts.byType.A);
+    const freeB = Math.max(0, offer.places_b - counts.byType.B);
+    const amount = freeA + freeB;
+    if (amount === 0) { setMessage('No hi ha places A o B disponibles per convertir.'); return; }
+    const course = offerings.find(o => o.id === courseId);
+    const confirmed = window.confirm(`Convertir ${amount} places no ocupades (${freeA} A i ${freeB} B) a places ordinàries per a ${course?.course_name}? Aquesta operació quedarà registrada a l’historial.`);
+    if (!confirmed) return;
+    setSaving(true); setError(''); setMessage('');
+    const { error: updateError } = await supabase.from('course_place_offers').update({
+      places_a: offer.places_a - freeA,
+      places_b: offer.places_b - freeB,
+      places_ordinary: offer.places_ordinary + amount
+    }).eq('id', offer.id);
+    if (updateError) setError('No s’ha pogut convertir les places: ' + updateError.message);
+    else setMessage(`Conversió registrada: ${amount} places passen a ordinàries.`);
+    await loadData(); setSaving(false);
+  }
+
+  const selectedOffer = offerings.find(o => o.id === selectedCourse);
+  const selectedAdmissions = admissions.filter(a => a.course_offering_id === selectedCourse);
+  const pupilMap = new Map(pupils.map(p => [p.id, p]));
+  const filteredAdmissions = selectedAdmissions.filter(a => {
+    const p = pupilMap.get(a.pupil_id);
+    const full = `${p?.first_name || ''} ${p?.last_name || ''}`.toLowerCase();
+    return full.includes(search.toLowerCase()) || (a.status || '').toLowerCase().includes(search.toLowerCase());
+  });
+  const totalOffered = offers.reduce((sum, o) => sum + o.places_a + o.places_b + o.places_ordinary, 0);
+  const totalFormal = admissions.filter(a => a.status === 'Preinscripció' || a.status === 'Matrícula formalitzada' || a.pre_registration_date || a.enrollment_date).length;
+
+  return <section className="places-section">
+    <div className="places-toolbar">
+      <div><h3>Oferta de places i llistats per curs</h3><p>Consulta l’oferta, la demanda i les places formalitzades de cada nivell.</p></div>
+      <label>Curs acadèmic
+        <select value={yearId} onChange={e => { setYearId(e.target.value); setSelectedCourse(''); void loadData(e.target.value); }}>
+          {years.map(y => <option key={y.id} value={y.id}>{y.name}{y.is_active ? ' · Actiu' : ''}</option>)}
+        </select>
+      </label>
+    </div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {message && <div className="auth-message" role="status">{message}</div>}
+    {loading ? <p className="pupils-status">Carregant oferta i expedients…</p> : <>
+      <div className="places-summary">
+        <div><small>Places ofertades</small><strong>{totalOffered}</strong></div>
+        <div><small>Expedients oberts</small><strong>{admissions.length - totalFormal}</strong></div>
+        <div><small>Preinscripcions formalitzades</small><strong>{totalFormal}</strong></div>
+        <div><small>Matrícules formalitzades</small><strong>{admissions.filter(a => a.status === 'Matrícula formalitzada' || a.enrollment_date).length}</strong></div>
+      </div>
+      <div className="places-table-wrap">
+        <table className="places-table">
+          <thead><tr><th>Curs</th><th>Tipus A</th><th>Tipus B</th><th>Ordinàries</th><th>Total</th><th>Expedients</th><th>Preinscrits</th><th>Matriculats</th><th>Accions</th></tr></thead>
+          <tbody>{offerings.map(course => {
+            const offer = offers.find(o => o.course_offering_id === course.id);
+            const c = countsFor(course.id);
+            const total = (offer?.places_a || 0) + (offer?.places_b || 0) + (offer?.places_ordinary || 0);
+            const isSelected = selectedCourse === course.id;
+            return <tr key={course.id} className={isSelected ? 'selected' : ''}>
+              <td><button className="places-course-link" onClick={() => setSelectedCourse(isSelected ? '' : course.id)}>{course.course_name}</button><small>{course.stage}</small></td>
+              <td>{offer?.places_a ?? '—'} <small>({c.byType.A})</small></td>
+              <td>{offer?.places_b ?? '—'} <small>({c.byType.B})</small></td>
+              <td>{offer?.places_ordinary ?? '—'} <small>({c.byType.ORDINARIA})</small></td>
+              <td><b>{offer ? total : '—'}</b></td>
+              <td>{c.open}</td><td>{c.pre}</td><td>{c.enrolled}</td>
+              <td className="places-actions">{isAdmin ? <><button type="button" className="secondary" onClick={() => startEdit(course.id)} aria-label={`Editar oferta de ${course.course_name}`}>{editingCourse === course.id ? 'Editant…' : 'Editar'}</button>{offer && <button className="secondary" onClick={() => void convertUnusedPlaces(course.id)} disabled={saving}>Convertir A/B</button>}</> : <span>Consulta</span>}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      {editingCourse && <form className="places-edit-form" onSubmit={saveOffer}>
+        <h4>Modificar oferta · {offerings.find(o => o.id === editingCourse)?.course_name}</h4>
+        <div className="places-edit-grid">
+          <label>Places tipus A<input type="number" min="0" step="1" required value={placesA} onChange={e => setPlacesA(e.target.value)} /></label>
+          <label>Places tipus B<input type="number" min="0" step="1" required value={placesB} onChange={e => setPlacesB(e.target.value)} /></label>
+          <label>Places ordinàries<input type="number" min="0" step="1" required value={placesOrdinary} onChange={e => setPlacesOrdinary(e.target.value)} /></label>
+        </div>
+        <div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => setEditingCourse(null)}>Cancel·lar</button><button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar oferta'}</button></div>
+      </form>}
+      {selectedCourse && <section className="places-roster">
+        <div className="pupils-toolbar"><div><h3>Llistat de {selectedOffer?.course_name || offerings.find(o => o.id === selectedCourse)?.course_name} · {selectedOffer?.stage || offerings.find(o => o.id === selectedCourse)?.stage}</h3><p>Expedients del curs acadèmic seleccionat.</p></div><input aria-label="Cercar alumne o estat" placeholder="Cercar alumne o estat…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+        <div className="places-table-wrap"><table className="places-table"><thead><tr><th>Alumne/a</th><th>Data de naixement</th><th>Escola procedència</th><th>Categoria</th><th>Estat</th><th>Preinscripció</th><th>Matrícula</th></tr></thead>
+          <tbody>{filteredAdmissions.map(a => { const p = pupilMap.get(a.pupil_id); return <tr key={a.id}>
+            <td>{p ? `${p.first_name} ${p.last_name}` : 'Alumne no trobat'}</td>
+            <td>{p?.birth_date ? new Date(p.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+            <td>{p?.current_school || '—'}</td><td><span className={`place-category ${a.place_type === 'A' ? 'cat-a' : a.place_type === 'B' ? 'cat-b' : a.place_type === 'ORDINARIA' ? 'cat-ordinary' : ''}`}>{a.place_type || 'Sense classificar'}</span></td>
+            <td>{a.status}</td><td>{a.pre_registration_date ? new Date(a.pre_registration_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td><td>{a.enrollment_date ? new Date(a.enrollment_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+          </tr>; })}</tbody></table>
+          {filteredAdmissions.length === 0 && <p className="pupils-empty">No hi ha expedients que coincideixin amb la cerca.</p>}
+        </div>
+      </section>}
+    </>}
+  </section>;
+}
+
+
+export default function App() {
+  const [page, setPage] = useState('Tauler');
+  const [openPupilId, setOpenPupilId] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [access, setAccess] = useState<AccessState>(supabaseConfigured ? 'checking' : 'unconfigured');
+  const [session, setSession] = useState<Session | null>(null);
+  const [role, setRole] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAccess('unconfigured');
+      return;
+    }
+    const client = supabase;
+
+    let mounted = true;
+
+    const checkAuthorization = async (currentSession: Session | null) => {
+      if (!mounted) return;
+      setSession(currentSession);
+      setAuthError('');
+      if (!currentSession) {
+        setRole('');
+        setAccess('signed-out');
+        return;
+      }
+
+      const { data, error } = await client
+        .from('app_users')
+        .select('role, active')
+        .eq('user_id', currentSession.user.id)
+        .maybeSingle();
+
+      if (!mounted) return;
+      if (error || !data || data.active !== true) {
+        setRole('');
+        setAccess('denied');
+        setAuthError(error?.message || 'Aquest compte no està autoritzat per utilitzar el CRM. Contacta amb l’administrador.');
+        await client.auth.signOut();
+        return;
+      }
+      setRole(data.role);
+      setAccess('authorized');
+    };
+
+    client.auth.getSession().then(({ data }) => checkAuthorization(data.session));
+
+    const { data: listener } = client.auth.onAuthStateChange((event, currentSession) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+      if (event === 'SIGNED_OUT') setPasswordRecovery(false);
+      void checkAuthorization(currentSession);
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setSession(null);
+    setRole('');
+    setAccess('signed-out');
+  }
+
+  if (access === 'unconfigured') {
+    return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
+  }
+  if (access === 'checking') {
+    return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><p className="auth-intro">Comprovant l’accés…</p></div></div>;
+  }
+  if (passwordRecovery && session) {
+    return <PasswordRecoveryScreen onDone={() => { setPasswordRecovery(false); setAuthError('Contrasenya actualitzada correctament.'); }} />;
+  }
+  if (access !== 'authorized' || !session) {
+    return <div>
+      {access === 'denied' && authError && <div className="access-notice">{authError}</div>}
+      <LoginScreen onSignedIn={currentSession => { setSession(currentSession); setAccess('checking'); }} />
+    </div>;
+  }
+
+  return <div className="shell">
+    <aside className={open ? 'sidebar open' : 'sidebar'}>
+      <div className="brand"><img className="brand-logo" src="/logo-escola.png" alt="Vedruna Carme Sabadell" /><div><b>VCS Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
+      <div className="school">● Centre educatiu <span>⌄</span></div>
+      <label>GESTIÓ</label>
+      {items.map(([name, Icon]) => <button key={name} className={page === name ? 'nav active' : 'nav'} onClick={() => { setPage(name); setOpen(false); }}><Icon size={18} />{name}</button>)}
+      <div className="bottom">
+        <button className="nav"><Settings size={18} />Configuració</button>
+        <div className="user"><i>AD</i><div><b>{session.user.email}</b><small>{role === 'admin' ? 'Administrador' : 'Equip d’admissions'}</small></div></div>
+        <button className="nav signout" onClick={handleSignOut}><LogOut size={18} />Tancar sessió</button>
+      </div>
+    </aside>
+    {open && <button className="scrim" onClick={() => setOpen(false)} />}
+    <main>
+      <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>VCS Admissions　/　<b>{page}</b></span><Search size={18} /></header>
+      <article>
+        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
+        
+        {page === 'Alumnes i famílies' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Entrevistes' ? <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Alumnes i famílies'); }} /> : page === 'Tauler' ? <>
+          <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
+          <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
+          <div className="columns">
+            <section className="card"><h3>Estat dels expedients</h3><p>Distribució d’exemple per fase del procés</p>{[['Nou contacte', 18], ['Primer contacte', 12], ['Visita pendent', 8], ['Visita realitzada', 15], ['Preinscripció', 21], ['Matrícula formalitzada', 16]].map(([s, n]) => <div className="stage" key={s}><span>{s}</span><div><i style={{ width: (Number(n) / 21 * 100) + '%' }} /></div><b>{n}</b></div>)}</section>
+            <section className="card"><h3>Seguiments pendents</h3><p>Exemples d’accions que requereixen atenció</p>{[['Contactar famílies', '3 expedients sense resposta'], ['Preparar visites', 'Visites pendents de confirmar'], ['Revisar preinscripcions', 'Documentació pendent']].map(x => <div className="todo" key={x[0]}><b>{x[0]}</b><small>{x[1]}</small></div>)}</section>
+          </div>
+          <section className="card"><h3>Expedients recents</h3><p>Registres ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia', 'I3', '07/11/2026', 'Visita pendent'], ['Exemple: Família Soler', '1r ESO', '06/11/2026', 'Primer contacte'], ['Exemple: Família Pujol', '1r Primària', '05/11/2026', 'Preinscripció']].map(r => <div key={r[0]}>{r.map(c => <span key={c}>{c}</span>)}</div>)}</div></section>
+        </> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
+        <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
+      </article>
+    </main>
+  </div>;
+}
