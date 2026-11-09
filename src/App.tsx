@@ -143,7 +143,7 @@ type AdmissionDetail = {
   stage: string;
 };
 
-type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null };
+type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null; interview_status: 'No fet' | 'Fet' };
 type ActivityRecord = { id: string; admission_id: string; activity_type: string; description: string | null; activity_date: string | null; completed: boolean };
 
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
@@ -656,7 +656,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     setInterviewsError('');
     const { data, error: queryError } = await supabase
       .from('interviews')
-      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
       .in('admission_id', admissionIds)
       .order('interview_date', { ascending: false });
     if (queryError) {
@@ -1475,6 +1475,7 @@ type GlobalInterviewRow = {
   is_primary: boolean;
   interviewer: string | null;
   observations: string | null;
+  interview_status: 'No fet' | 'Fet';
   pupil_name: string;
   course_name: string;
   academic_year: string;
@@ -1507,7 +1508,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
 
     const { data: interviewRows, error: interviewError } = await supabase
       .from('interviews')
-      .select('id, admission_id, interview_date, is_primary, interviewer, observations')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
       .order('interview_date', { ascending: false, nullsFirst: false });
 
     if (interviewError) {
@@ -1597,6 +1598,21 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     setLoading(false);
   }
 
+  async function updateInterviewStatus(interviewId: string, nextStatus: 'No fet' | 'Fet') {
+    if (!supabase) return;
+    const previous = rows.find(row => row.id === interviewId)?.interview_status ?? 'No fet';
+    setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: nextStatus } : row));
+    setError('');
+    const { error: updateError } = await supabase
+      .from('interviews')
+      .update({ interview_status: nextStatus })
+      .eq('id', interviewId);
+    if (updateError) {
+      setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: previous } : row));
+      setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message);
+    }
+  }
+
   const courses: string[] = Array.from(new Set<string>(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
   const interviewers: string[] = Array.from(new Set<string>(rows.map(row => (row.interviewer || '').trim()).filter(Boolean)))
     .sort((a, b) => a.localeCompare(b, 'ca'));
@@ -1671,7 +1687,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       <>
       <div className="pupils-table-wrap">
         <table className="pupils-table global-interviews-table">
-          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
+          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
           <tbody>{paginatedRows.map(row => (
             <tr key={row.id}>
               <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
@@ -1680,6 +1696,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
               <td>{row.academic_year}</td>
               <td>{row.interviewer || '—'}</td>
               <td>{row.is_primary ? 'Principal' : 'Addicional'}</td>
+              <td><select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status || 'No fet'} onChange={event => void updateInterviewStatus(row.id, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select></td>
               <td>{row.admission_status}</td>
               <td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
               <td className="interview-observations">{row.observations || '—'}</td>
