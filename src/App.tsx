@@ -11,6 +11,7 @@ const items = [
   ['Tauler', LayoutDashboard],
   ['Alumnes i famílies', Users],
   ['Entrevistes', CalendarDays],
+  ['Esdeveniments', CalendarDays],
   ['Oferta de places', GraduationCap],
   ['Informes', BarChart3],
 ] as const;
@@ -1936,6 +1937,246 @@ function PlacesSection({ role }: { role: string }) {
 }
 
 
+
+
+type OpenDayRecord = {
+  id: string;
+  academic_year_id: string;
+  event_name: string;
+  event_date: string;
+  end_time: string | null;
+  description: string | null;
+  event_type: string | null;
+  registration_form_url: string | null;
+  event_status: string;
+};
+
+function EventsSection({ role }: { role: string }) {
+  const [events, setEvents] = useState<OpenDayRecord[]>([]);
+  const [years, setYears] = useState<AcademicYearOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [yearId, setYearId] = useState('');
+  const [eventName, setEventName] = useState('');
+  const [eventType, setEventType] = useState('Portes obertes');
+  const [eventDate, setEventDate] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [description, setDescription] = useState('');
+  const [formUrl, setFormUrl] = useState('');
+  const [eventStatus, setEventStatus] = useState('planned');
+
+  const isAdmin = role === 'admin';
+
+  async function loadEvents() {
+    if (!supabase) {
+      setError('No hi ha connexió amb Supabase.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const [{ data: yearRows, error: yearError }, { data: eventRows, error: eventError }] = await Promise.all([
+      supabase.from('academic_years').select('id, name, is_active').order('start_date', { ascending: false }),
+      supabase.from('open_days')
+        .select('id, academic_year_id, event_name, event_date, end_time, description, event_type, registration_form_url, event_status')
+        .order('event_date', { ascending: false })
+    ]);
+    if (yearError || eventError) {
+      setError('No s’han pogut carregar els esdeveniments: ' + (yearError?.message || eventError?.message));
+      setLoading(false);
+      return;
+    }
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    setYears(yearOptions);
+    const activeYear = yearOptions.find(year => year.is_active) || yearOptions[0];
+    if (!yearId && activeYear) setYearId(activeYear.id);
+    setEvents((eventRows ?? []) as OpenDayRecord[]);
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadEvents(); }, []);
+
+  function resetForm() {
+    setEditingId(null);
+    setEventName('');
+    setEventType('Portes obertes');
+    setEventDate('');
+    setEndTime('');
+    setDescription('');
+    setFormUrl('');
+    setEventStatus('planned');
+    const activeYear = years.find(year => year.is_active) || years[0];
+    setYearId(activeYear?.id || '');
+    setShowForm(false);
+  }
+
+  function startEdit(item: OpenDayRecord) {
+    setEditingId(item.id);
+    setYearId(item.academic_year_id);
+    setEventName(item.event_name);
+    setEventType(item.event_type || 'Altres');
+    const localDate = new Date(item.event_date);
+    localDate.setMinutes(localDate.getMinutes() - localDate.getTimezoneOffset());
+    setEventDate(localDate.toISOString().slice(0, 16));
+    setEndTime(item.end_time || '');
+    setDescription(item.description || '');
+    setFormUrl(item.registration_form_url || '');
+    setEventStatus(item.event_status || 'planned');
+    setShowForm(true);
+    setError('');
+    setMessage('');
+  }
+
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !isAdmin) return;
+    if (!yearId || !eventName.trim() || !eventDate) {
+      setError('Cal indicar el curs acadèmic, el nom i la data de l’esdeveniment.');
+      return;
+    }
+    if (formUrl.trim() && !/^https?:\/\//i.test(formUrl.trim())) {
+      setError('L’enllaç del formulari ha de començar per https:// o http://.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setMessage('');
+    const payload = {
+      academic_year_id: yearId,
+      event_name: eventName.trim(),
+      event_type: eventType,
+      event_date: new Date(eventDate).toISOString(),
+      end_time: endTime || null,
+      description: description.trim() || null,
+      registration_form_url: formUrl.trim() || null,
+      event_status: eventStatus,
+    };
+    const result = editingId
+      ? await supabase.from('open_days').update(payload).eq('id', editingId)
+      : await supabase.from('open_days').insert(payload);
+    if (result.error) {
+      setError('No s’ha pogut desar l’esdeveniment: ' + result.error.message);
+      setSaving(false);
+      return;
+    }
+    setMessage(editingId ? 'Esdeveniment actualitzat correctament.' : 'Esdeveniment creat correctament.');
+    resetForm();
+    await loadEvents();
+    setSaving(false);
+  }
+
+  async function handleDelete(item: OpenDayRecord) {
+    if (!supabase || !isAdmin) return;
+    if (!window.confirm(`Vols eliminar l’esdeveniment «${item.event_name}»? Aquesta acció no es pot desfer.`)) return;
+    setError('');
+    setMessage('');
+    const { error: deleteError } = await supabase.from('open_days').delete().eq('id', item.id);
+    if (deleteError) {
+      setError('No s’ha pogut eliminar l’esdeveniment: ' + deleteError.message);
+      return;
+    }
+    setMessage('Esdeveniment eliminat correctament.');
+    await loadEvents();
+  }
+
+  const yearName = new Map(years.map(year => [year.id, year.name]));
+  const statusLabels: Record<string, string> = {
+    planned: 'Previst',
+    open: 'Inscripcions obertes',
+    closed: 'Tancat',
+    cancelled: 'Cancel·lat',
+  };
+
+  return <section className="card">
+    <div className="pupils-toolbar">
+      <div>
+        <h3>Gestió d’esdeveniments</h3>
+        <p>Portes obertes, aula oberta i jornades informatives del centre.</p>
+      </div>
+      {isAdmin && <button className="primary" type="button" onClick={() => { resetForm(); setShowForm(true); setError(''); setMessage(''); }}>
+        <Plus size={16} /> Nou esdeveniment
+      </button>}
+    </div>
+
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {message && <p className="pupils-status" role="status">{message}</p>}
+
+    {showForm && isAdmin && <form className="pupil-form" onSubmit={handleSave}>
+      <h3>{editingId ? 'Editar esdeveniment' : 'Crear esdeveniment'}</h3>
+      <div className="pupil-form-grid">
+        <label>Nom de l’esdeveniment *
+          <input required maxLength={180} value={eventName} onChange={e => setEventName(e.target.value)} placeholder="Ex. Portes obertes 2027" />
+        </label>
+        <label>Tipus
+          <select value={eventType} onChange={e => setEventType(e.target.value)}>
+            <option>Portes obertes</option>
+            <option>Aula oberta</option>
+            <option>Jornada informativa</option>
+            <option>Altres</option>
+          </select>
+        </label>
+        <label>Curs acadèmic *
+          <select required value={yearId} onChange={e => setYearId(e.target.value)}>
+            <option value="">Selecciona un curs</option>
+            {years.map(year => <option key={year.id} value={year.id}>{year.name}{year.is_active ? ' · Actiu' : ''}</option>)}
+          </select>
+        </label>
+        <label>Data i hora d’inici *
+          <input required type="datetime-local" value={eventDate} onChange={e => setEventDate(e.target.value)} />
+        </label>
+        <label>Hora de finalització
+          <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} />
+        </label>
+        <label>Estat
+          <select value={eventStatus} onChange={e => setEventStatus(e.target.value)}>
+            <option value="planned">Previst</option>
+            <option value="open">Inscripcions obertes</option>
+            <option value="closed">Tancat</option>
+            <option value="cancelled">Cancel·lat</option>
+          </select>
+        </label>
+        <label className="pupil-notes-field">Enllaç de Google Forms
+          <input type="url" maxLength={1000} value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="https://forms.gle/..." />
+        </label>
+        <label className="pupil-notes-field">Descripció
+          <textarea rows={3} maxLength={3000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Informació de la jornada..." />
+        </label>
+      </div>
+      <div className="pupil-form-actions">
+        <button className="secondary" type="button" onClick={resetForm}>Cancel·lar</button>
+        <button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar esdeveniment'}</button>
+      </div>
+    </form>}
+
+    {loading ? <p className="pupils-status">Carregant esdeveniments…</p> : events.length === 0 ? (
+      <div className="empty"><h3>Encara no hi ha esdeveniments</h3><p>{isAdmin ? 'Crea el primer esdeveniment amb el botó «Nou esdeveniment».' : 'Quan es creïn esdeveniments, apareixeran en aquesta secció.'}</p></div>
+    ) : <div className="places-table-wrap">
+      <table className="places-table">
+        <thead><tr><th>Esdeveniment</th><th>Tipus</th><th>Data i hora</th><th>Curs acadèmic</th><th>Estat</th><th>Formulari</th>{isAdmin && <th>Accions</th>}</tr></thead>
+        <tbody>{events.map(item => <tr key={item.id}>
+          <td><b>{item.event_name}</b>{item.description && <div><small>{item.description}</small></div>}</td>
+          <td>{item.event_type || '—'}</td>
+          <td>{new Date(item.event_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' })}{item.end_time ? ` – ${item.end_time.slice(0,5)}` : ''}</td>
+          <td>{yearName.get(item.academic_year_id) || '—'}</td>
+          <td>{statusLabels[item.event_status] || item.event_status}</td>
+          <td>{item.registration_form_url ? <a href={item.registration_form_url} target="_blank" rel="noreferrer">Obrir formulari</a> : '—'}</td>
+          {isAdmin && <td>
+            <div className="pupil-form-actions">
+              <button className="secondary" type="button" onClick={() => startEdit(item)}>Editar</button>
+              <button className="secondary" type="button" onClick={() => void handleDelete(item)}>Eliminar</button>
+            </div>
+          </td>}
+        </tr>)}</tbody>
+      </table>
+    </div>}
+  </section>;
+}
+
+
 export default function App() {
   const [page, setPage] = useState('Tauler');
   const [openPupilId, setOpenPupilId] = useState<string | null>(null);
@@ -2039,7 +2280,7 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
         
-        {page === 'Alumnes i famílies' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Entrevistes' ? <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Alumnes i famílies'); }} /> : page === 'Tauler' ? <>
+        {page === 'Alumnes i famílies' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Entrevistes' ? <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Alumnes i famílies'); }} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
