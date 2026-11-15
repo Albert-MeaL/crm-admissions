@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  LayoutDashboard, CalendarDays, GraduationCap, ClipboardList,
+  LayoutDashboard, Users, CalendarDays, GraduationCap, ClipboardList,
   Settings, Search, Plus, AlertCircle, Menu, X, LogOut
 } from 'lucide-react';
 import { supabase, supabaseConfigured } from './lib';
@@ -1528,7 +1528,7 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
     }
 
     const pupilsById = new Map((pupilRows ?? []).map(pupil => [pupil.id, pupil]));
-    const coursesById = new Map((offeringRows ?? []).map(course => [course.id, course.course_name]));
+    const coursesById = new Map((offeringRows ?? []).map((course: { id: string; course_name: string }) => [course.id, course.course_name]));
     const mapped: PreRegistrationRow[] = admissions.flatMap(admission => {
       const pupil = pupilsById.get(admission.pupil_id);
       if (!pupil) return [];
