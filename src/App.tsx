@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  LayoutDashboard, Users, CalendarDays, GraduationCap, ClipboardList,
-  BarChart3, Settings, Search, Plus, Download, AlertCircle, Menu, X, LogOut
+  LayoutDashboard, CalendarDays, GraduationCap, ClipboardList,
+  Settings, Search, Plus, AlertCircle, Menu, X, LogOut
 } from 'lucide-react';
 import { supabase, supabaseConfigured } from './lib';
 import type { Session } from '@supabase/supabase-js';
@@ -1446,6 +1446,164 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
 }
 
 
+
+type PreRegistrationRow = {
+  admission_id: string;
+  pupil_id: string;
+  first_name: string;
+  last_name: string;
+  birth_date: string | null;
+  course_name: string;
+  pre_registration_code: string;
+  first_choice: string | null;
+  second_choice: string | null;
+  score: number | null;
+  status: string;
+};
+
+function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => void }) {
+  const [rows, setRows] = useState<PreRegistrationRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [courseFilter, setCourseFilter] = useState('Tots els cursos');
+
+  async function loadPreRegistrations() {
+    if (!supabase) {
+      setError('No hi ha connexió amb Supabase.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+
+    const { data: activeYear, error: yearError } = await supabase
+      .from('academic_years')
+      .select('id, name')
+      .eq('is_active', true)
+      .maybeSingle();
+    if (yearError) {
+      setError('No s’ha pogut consultar el curs acadèmic actiu: ' + yearError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    let admissionsQuery = supabase
+      .from('admissions')
+      .select('id, pupil_id, course_offering_id, status, first_choice, second_choice, score, pre_registration_code')
+      .not('pre_registration_code', 'is', null)
+      .order('created_at', { ascending: false });
+    if (activeYear?.id) admissionsQuery = admissionsQuery.eq('academic_year_id', activeYear.id);
+
+    const { data: admissionRows, error: admissionsError } = await admissionsQuery;
+    if (admissionsError) {
+      setError('No s’han pogut consultar les preinscripcions: ' + admissionsError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const admissions = (admissionRows ?? []).filter(row => String(row.pre_registration_code || '').trim().length > 0);
+    if (!admissions.length) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const pupilIds = [...new Set(admissions.map(row => row.pupil_id))];
+    const offeringIds = [...new Set(admissions.map(row => row.course_offering_id).filter((id): id is string => Boolean(id)))];
+    const [{ data: pupilRows, error: pupilsError }, { data: offeringRows, error: offeringsError }] = await Promise.all([
+      supabase.from('pupils').select('id, first_name, last_name, birth_date').in('id', pupilIds),
+      offeringIds.length
+        ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+
+    if (pupilsError || offeringsError) {
+      setError('No s’han pogut carregar les dades dels alumnes o dels cursos: ' + (pupilsError?.message || offeringsError?.message));
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const pupilsById = new Map((pupilRows ?? []).map(pupil => [pupil.id, pupil]));
+    const coursesById = new Map((offeringRows ?? []).map(course => [course.id, course.course_name]));
+    const mapped: PreRegistrationRow[] = admissions.flatMap(admission => {
+      const pupil = pupilsById.get(admission.pupil_id);
+      if (!pupil) return [];
+      return [{
+        admission_id: admission.id,
+        pupil_id: admission.pupil_id,
+        first_name: pupil.first_name,
+        last_name: pupil.last_name,
+        birth_date: pupil.birth_date,
+        course_name: (admission.course_offering_id && coursesById.get(admission.course_offering_id)) || admission.first_choice || '—',
+        pre_registration_code: admission.pre_registration_code,
+        first_choice: admission.first_choice,
+        second_choice: admission.second_choice,
+        score: admission.score,
+        status: admission.status,
+      }];
+    });
+    mapped.sort((a, b) => `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`, 'ca'));
+    setRows(mapped);
+    setLoading(false);
+  }
+
+  useEffect(() => { void loadPreRegistrations(); }, []);
+
+  const courses = [...new Set(rows.map(row => row.course_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ca'));
+  const normalizedSearch = search.trim().toLocaleLowerCase('ca');
+  const filteredRows = rows.filter(row => {
+    const matchesCourse = courseFilter === 'Tots els cursos' || row.course_name === courseFilter;
+    const matchesSearch = !normalizedSearch || `${row.first_name} ${row.last_name} ${row.pre_registration_code}`.toLocaleLowerCase('ca').includes(normalizedSearch);
+    return matchesCourse && matchesSearch;
+  });
+
+  return <section className="card">
+    <div className="pupils-toolbar">
+      <div>
+        <h3>Alumnes amb preinscripció oficial</h3>
+        <p>Només es mostren els alumnes que tenen un codi de preinscripció informat.</p>
+      </div>
+      <button className="secondary" type="button" onClick={() => void loadPreRegistrations()} disabled={loading}>Actualitzar</button>
+    </div>
+    <div className="filters" style={{ marginBottom: 16 }}>
+      <input aria-label="Cerca per nom o codi" placeholder="Cerca per nom o codi…" value={search} onChange={event => setSearch(event.target.value)} />
+      <select aria-label="Filtra per curs" value={courseFilter} onChange={event => setCourseFilter(event.target.value)}>
+        <option>Tots els cursos</option>
+        {courses.map(course => <option key={course}>{course}</option>)}
+      </select>
+      <span>{filteredRows.length} de {rows.length} alumnes</span>
+    </div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {loading ? <p className="pupils-status">Carregant preinscripcions…</p> : filteredRows.length === 0 ? (
+      <div className="pupils-empty">
+        <ClipboardList size={28} />
+        <b>{rows.length === 0 ? 'Encara no hi ha preinscripcions oficials' : 'No s’han trobat resultats'}</b>
+        <p>{rows.length === 0 ? 'Quan informis el codi de preinscripció a la fitxa de l’alumne, apareixerà automàticament en aquesta llista.' : 'Canvia el text de cerca o el curs seleccionat.'}</p>
+      </div>
+    ) : (
+      <div className="pupils-table-wrap">
+        <table className="pupils-table">
+          <thead><tr><th>Alumne/a</th><th>Data de naixement</th><th>Curs</th><th>Codi preinscripció</th><th>1a opció</th><th>2a opció</th><th>Puntuació</th><th>Estat</th></tr></thead>
+          <tbody>{filteredRows.map(row => <tr key={row.admission_id}>
+            <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.first_name} {row.last_name}</button></td>
+            <td>{row.birth_date ? new Date(row.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : '—'}</td>
+            <td>{row.course_name}</td>
+            <td>{row.pre_registration_code}</td>
+            <td>{row.first_choice || '—'}</td>
+            <td>{row.second_choice || '—'}</td>
+            <td>{row.score ?? '—'}</td>
+            <td>{row.status || '—'}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    )}
+  </section>;
+}
+
 type PlaceOffer = {
   id: string;
   academic_year_id: string;
@@ -2279,7 +2437,7 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
         
-        {page === 'Entrevistes' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Tauler' ? <>
+        {page === 'Entrevistes' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
