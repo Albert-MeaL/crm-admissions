@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  LayoutDashboard, Users, CalendarDays, GraduationCap,
+  LayoutDashboard, Users, CalendarDays, GraduationCap, ClipboardList,
   BarChart3, Settings, Search, Plus, Download, AlertCircle, Menu, X, LogOut
 } from 'lucide-react';
 import { supabase, supabaseConfigured } from './lib';
