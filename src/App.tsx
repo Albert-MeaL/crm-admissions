@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  LayoutDashboard, Users, CalendarDays, GraduationCap,
-  BarChart3, Settings, Search, Plus, Download, AlertCircle, Menu, X, LogOut
+  LayoutDashboard, CalendarDays, GraduationCap, ClipboardList,
+  Settings, Search, Plus, AlertCircle, Menu, X, LogOut
 } from 'lucide-react';
 import { supabase, supabaseConfigured } from './lib';
 import type { Session } from '@supabase/supabase-js';
 
 const items = [
   ['Tauler', LayoutDashboard],
-  ['Alumnes i famílies', Users],
   ['Entrevistes', CalendarDays],
-  ['Esdeveniments', CalendarDays],
   ['Oferta de places', GraduationCap],
-  ['Informes', BarChart3],
+  ['Esdeveniments', CalendarDays],
+  ['Preinscripció', ClipboardList],
 ] as const;
 
 type AccessState = 'checking' | 'signed-out' | 'authorized' | 'denied' | 'unconfigured';
@@ -982,8 +981,8 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     <section className="card pupils-panel">
       <div className="pupils-toolbar">
         <div>
-          <h3>Alumnes registrats</h3>
-          <p>Consulta i alta inicial d’alumnes a Supabase. Encara no es poden editar ni eliminar registres.</p>
+          <h3>Alumnes i famílies · Seguiment d’admissions</h3>
+          <p>Consulta el perfil de cada alumne i el seu procés d’admissió. Cada alumne es mostra una sola vegada.</p>
         </div>
         <div className="pupils-actions">
           <div className="pupils-search">
@@ -2278,9 +2277,9 @@ export default function App() {
     <main>
       <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>VCS Admissions　/　<b>{page}</b></span><Search size={18} /></header>
       <article>
-        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div><div><button className="secondary"><Download size={15} /> Exportar</button> <button className="primary"><Plus size={16} /> Nou expedient</button></div></div>
+        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
         
-        {page === 'Alumnes i famílies' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Entrevistes' ? <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Alumnes i famílies'); }} /> : page === 'Tauler' ? <>
+        {page === 'Entrevistes' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
