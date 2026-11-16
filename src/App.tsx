@@ -1515,7 +1515,9 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
     }
 
     const pupilsById = new Map((pupilRows ?? []).map(pupil => [pupil.id, pupil]));
-    const coursesById = new Map((offeringRows ?? []).map((course: { id: string; course_name: string; stage: string }) => [course.id, course]));
+    const coursesById = new Map<string, { id: string; course_name: string; stage: string }>(
+      (offeringRows ?? []).map((course: { id: string; course_name: string; stage: string }) => [course.id, course] as const)
+    );
     const mapped: PreRegistrationRow[] = admissions.flatMap(admission => {
       const pupil = pupilsById.get(admission.pupil_id);
       if (!pupil) return [];
