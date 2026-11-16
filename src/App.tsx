@@ -1439,6 +1439,7 @@ type PreRegistrationRow = {
   last_name: string;
   birth_date: string | null;
   course_name: string;
+  stage: 'Infantil' | 'Primària' | 'ESO' | 'Altres';
   pre_registration_code: string;
   first_choice: string | null;
   second_choice: string | null;
@@ -1451,7 +1452,8 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [courseFilter, setCourseFilter] = useState('Tots els cursos');
+  const [stageFilter, setStageFilter] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
 
   async function loadPreRegistrations() {
     if (!supabase) {
@@ -1501,7 +1503,7 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
     const [{ data: pupilRows, error: pupilsError }, { data: offeringRows, error: offeringsError }] = await Promise.all([
       supabase.from('pupils').select('id, first_name, last_name, birth_date').in('id', pupilIds),
       offeringIds.length
-        ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds)
+        ? supabase.from('course_offerings').select('id, course_name, stage').in('id', offeringIds)
         : Promise.resolve({ data: [], error: null } as any),
     ]);
 
@@ -1513,17 +1515,22 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
     }
 
     const pupilsById = new Map((pupilRows ?? []).map(pupil => [pupil.id, pupil]));
-    const coursesById = new Map((offeringRows ?? []).map((course: { id: string; course_name: string }) => [course.id, course.course_name]));
+    const coursesById = new Map((offeringRows ?? []).map((course: { id: string; course_name: string; stage: string }) => [course.id, course]));
     const mapped: PreRegistrationRow[] = admissions.flatMap(admission => {
       const pupil = pupilsById.get(admission.pupil_id);
       if (!pupil) return [];
+      const offering = admission.course_offering_id ? coursesById.get(admission.course_offering_id) : null;
+      const courseName = offering?.course_name || admission.first_choice || '—';
+      const normalizedCourse = String(courseName).trim().toLocaleUpperCase('ca');
+      const stage: PreRegistrationRow['stage'] = normalizedCourse.startsWith('I') ? 'Infantil' : normalizedCourse.startsWith('P') ? 'Primària' : normalizedCourse.startsWith('S') ? 'ESO' : 'Altres';
       return [{
         admission_id: admission.id,
         pupil_id: admission.pupil_id,
         first_name: pupil.first_name,
         last_name: pupil.last_name,
         birth_date: pupil.birth_date,
-        course_name: (admission.course_offering_id && coursesById.get(admission.course_offering_id)) || admission.first_choice || '—',
+        course_name: courseName,
+        stage,
         pre_registration_code: admission.pre_registration_code,
         first_choice: admission.first_choice,
         second_choice: admission.second_choice,
@@ -1538,12 +1545,14 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
 
   useEffect(() => { void loadPreRegistrations(); }, []);
 
-  const courses = [...new Set(rows.map(row => row.course_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ca'));
+  const stageOptions = ['Infantil', 'Primària', 'ESO'];
+  const coursesForStage = [...new Set(rows.filter(row => !stageFilter || row.stage === stageFilter).map(row => row.course_name).filter(course => course && course !== '—'))].sort((a, b) => a.localeCompare(b, 'ca'));
   const normalizedSearch = search.trim().toLocaleLowerCase('ca');
   const filteredRows = rows.filter(row => {
-    const matchesCourse = courseFilter === 'Tots els cursos' || row.course_name === courseFilter;
+    const matchesStage = !stageFilter || row.stage === stageFilter;
+    const matchesCourse = !courseFilter || row.course_name === courseFilter;
     const matchesSearch = !normalizedSearch || `${row.first_name} ${row.last_name} ${row.pre_registration_code}`.toLocaleLowerCase('ca').includes(normalizedSearch);
-    return matchesCourse && matchesSearch;
+    return matchesStage && matchesCourse && matchesSearch;
   });
 
   return <section className="card">
@@ -1556,9 +1565,13 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
     </div>
     <div className="filters" style={{ marginBottom: 16 }}>
       <input aria-label="Cerca per nom o codi" placeholder="Cerca per nom o codi…" value={search} onChange={event => setSearch(event.target.value)} />
-      <select aria-label="Filtra per curs" value={courseFilter} onChange={event => setCourseFilter(event.target.value)}>
-        <option>Tots els cursos</option>
-        {courses.map(course => <option key={course}>{course}</option>)}
+      <select aria-label="Filtra per etapa" value={stageFilter} onChange={event => { setStageFilter(event.target.value); setCourseFilter(''); }}>
+        <option value="">Totes les etapes</option>
+        {stageOptions.map(stage => <option key={stage} value={stage}>{stage}</option>)}
+      </select>
+      <select aria-label="Filtra per curs" value={courseFilter} onChange={event => setCourseFilter(event.target.value)} disabled={!stageFilter}>
+        <option value="">{stageFilter ? 'Tots els cursos de l’etapa' : 'Selecciona una etapa'}</option>
+        {coursesForStage.map(course => <option key={course} value={course}>{course}</option>)}
       </select>
       <span>{filteredRows.length} de {rows.length} alumnes</span>
     </div>
@@ -1567,7 +1580,7 @@ function PreRegistrationSection({ onOpenPupil }: { onOpenPupil: (pupilId: string
       <div className="pupils-empty">
         <ClipboardList size={28} />
         <b>{rows.length === 0 ? 'Encara no hi ha preinscripcions oficials' : 'No s’han trobat resultats'}</b>
-        <p>{rows.length === 0 ? 'Quan informis el codi de preinscripció a la fitxa de l’alumne, apareixerà automàticament en aquesta llista.' : 'Canvia el text de cerca o el curs seleccionat.'}</p>
+        <p>{rows.length === 0 ? 'Quan informis el codi de preinscripció a la fitxa de l’alumne, apareixerà automàticament en aquesta llista.' : 'Canvia el text de cerca, l’etapa o el curs seleccionat.'}</p>
       </div>
     ) : (
       <div className="pupils-table-wrap">
