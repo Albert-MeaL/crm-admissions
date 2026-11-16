@@ -1358,10 +1358,10 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                         <label>Puntuació
                           <input type="number" step="0.01" min="0" value={admission.score ?? ''} onChange={event => updateAdmissionDraft(admission.id, { score: event.target.value === '' ? null : Number(event.target.value) })} placeholder="Punts" />
                         </label>
-                        <fieldset className="pupil-notes-field">
+                        <fieldset className="pupil-notes-field" style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '22px', rowGap: '10px' }}>
                           <legend>Com ens heu conegut?</legend>
                           {['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Altres'].map(channel => (
-                            <label key={channel} className="guardian-primary-check"><input type="checkbox" checked={(admission.source_channels || []).includes(channel)} onChange={event => {
+                            <label key={channel} style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', margin: 0, whiteSpace: 'nowrap' }}><input type="checkbox" checked={(admission.source_channels || []).includes(channel)} onChange={event => {
                               const current = admission.source_channels || [];
                               const next = event.target.checked ? [...current, channel] : current.filter(item => item !== channel);
                               updateAdmissionDraft(admission.id, { source_channels: next });
@@ -1382,60 +1382,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                         <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades de l’expedient'}</button>
                       </div>
                     </form>
-                    <div className="interviews-panel">
-                      <div className="pupil-admissions-heading">
-                        <h5>Entrevistes d’aquest expedient</h5>
-                        <button className="secondary" type="button" onClick={() => {
-                          setShowInterviewFormFor(current => current === admission.id ? null : admission.id);
-                          setInterviewFormError('');
-                          setInterviewPrimary(!(interviews.some(item => item.admission_id === admission.id && item.is_primary)));
-                        }}><Plus size={14} /> {showInterviewFormFor === admission.id ? 'Tancar' : 'Nova entrevista'}</button>
-                      </div>
-                      {interviewsLoading ? <p className="pupils-status">Carregant entrevistes…</p> : interviewsError ? <div className="auth-error" role="alert">{interviewsError}</div> : (
-                        interviews.filter(item => item.admission_id === admission.id).length === 0
-                          ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest expedient.</p>
-                          : <div className="interview-list">{interviews.filter(item => item.admission_id === admission.id).map(item => (
-                            <article className="interview-card" key={item.id}>
-                              <div className="interview-card-header">
-                                <div className="interview-date-block">
-                                  <small>DATA DE L’ENTREVISTA</small>
-                                  <strong>{item.interview_date ? new Date(item.interview_date).toLocaleString('ca-ES', { dateStyle: 'full', timeStyle: 'short' }) : 'Data no indicada'}</strong>
-                                </div>
-                                <span className={`interview-type ${item.is_primary ? 'is-primary' : ''}`}>{item.is_primary ? 'Principal' : 'Addicional'}</span>
-                              </div>
-                              <div className="interview-card-meta">
-                                <div><small>ENTREVISTADOR/A</small><b>{item.interviewer || 'No indicat'}</b></div>
-                              </div>
-                              {item.observations && <div className="interview-observations-view"><small>OBSERVACIONS</small><p>{item.observations}</p></div>}
-                              <div className="interview-item-actions">
-                                <button className="secondary interview-edit-button" type="button" onClick={() => startEditingInterview(item)} disabled={savingInterview}>Editar</button>
-                              </div>
-                            </article>
-                          ))}</div>
-                      )}
-                      {showInterviewFormFor === admission.id && (
-                        <form className="admission-form interview-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
-                          <p>{editingInterviewId ? 'Editar entrevista' : 'Registrar una entrevista'} vinculada a <b>{admission.academic_year_name}</b> · <b>{admission.course_name}</b>.</p>
-                          <div className="admission-form-grid">
-                            <label>Data i hora
-                              <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
-                            </label>
-                            <label>Entrevistador/a
-                              <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} placeholder="Nom de qui fa l’entrevista" />
-                            </label>
-                            <label className="interview-observations">Observacions
-                              <textarea rows={4} maxLength={5000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} placeholder="Resum de l’entrevista i acords de seguiment…" />
-                            </label>
-                          </div>
-                          <label className="guardian-primary-check"><input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} /> Marcar com a entrevista principal</label>
-                          {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
-                          <div className="pupil-form-actions">
-                            <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
-                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : editingInterviewId ? 'Desar canvis' : 'Desar entrevista'}</button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
+                    {/* Les entrevistes antigues es conserven a Supabase, però el seguiment es gestiona ara en el formulari únic superior. */}
                     <div className="activities-panel">
                       <div className="pupil-admissions-heading">
                         <h5>Historial i seguiment</h5>
@@ -1487,7 +1434,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">Les entrevistes es registren dins de l’expedient acadèmic corresponent. Evita incloure-hi informació especialment sensible o innecessària.</div>
+          <div className="pupil-profile-footer">La data de l’entrevista i les observacions de seguiment es mantenen en un únic apartat per expedient. Evita incloure-hi informació especialment sensible o innecessària.</div>
         </section>
       )}
 
