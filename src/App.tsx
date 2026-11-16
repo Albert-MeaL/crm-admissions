@@ -816,11 +816,16 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     if (!supabase) return;
     setSavingAdmission(true);
     setAdmissionFormError('');
+    const score = admission.score === null || admission.score === undefined ? null : Number(admission.score);
+    if (score !== null && (!Number.isInteger(score) || score < 0 || score > 100)) {
+      window.alert('La puntuació ha de ser un nombre enter entre 0 i 100.');
+      return;
+    }
     const payload = {
       status: admission.status,
       first_choice: admission.first_choice?.trim() || null,
       second_choice: admission.second_choice?.trim() || null,
-      score: admission.score === null || admission.score === undefined ? null : Number(admission.score),
+      score,
       pre_registration_code: admission.pre_registration_code?.trim() || null,
       source_channels: admission.source_channels || [],
       source_other: admission.source_channels?.includes('Altres') ? (admission.source_other?.trim() || null) : null,
@@ -1356,7 +1361,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                           <input maxLength={120} value={admission.second_choice || ''} onChange={event => updateAdmissionDraft(admission.id, { second_choice: event.target.value })} placeholder="Curs / centre de segona opció" />
                         </label>
                         <label>Puntuació
-                          <input type="number" step="0.01" min="0" value={admission.score ?? ''} onChange={event => updateAdmissionDraft(admission.id, { score: event.target.value === '' ? null : Number(event.target.value) })} placeholder="Punts" />
+                          <input type="number" step="1" min="0" max="100" inputMode="numeric" value={admission.score ?? ''} onChange={event => updateAdmissionDraft(admission.id, { score: event.target.value === '' ? null : Number(event.target.value) })} placeholder="0–100" />
                         </label>
                         <fieldset className="pupil-notes-field" style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '22px', rowGap: '10px' }}>
                           <legend>Com ens heu conegut?</legend>
@@ -1382,53 +1387,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                         <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades de l’expedient'}</button>
                       </div>
                     </form>
-                    {/* Les entrevistes antigues es conserven a Supabase, però el seguiment es gestiona ara en el formulari únic superior. */}
-                    <div className="activities-panel">
-                      <div className="pupil-admissions-heading">
-                        <h5>Historial i seguiment</h5>
-                        <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(current => current === admission.id ? null : admission.id); setActivityFormError(''); }}><Plus size={14} /> {showActivityFormFor === admission.id ? 'Tancar' : 'Afegir actuació'}</button>
-                      </div>
-                      {activitiesLoading ? <p className="pupils-status">Carregant historial…</p> : activitiesError ? <div className="auth-error" role="alert">{activitiesError}</div> : (
-                        activities.filter(item => item.admission_id === admission.id).length === 0
-                          ? <p className="pupils-status">Encara no hi ha actuacions registrades en aquest expedient.</p>
-                          : <div className="activity-timeline">{activities.filter(item => item.admission_id === admission.id).map(item => (
-                            <article className={`activity-entry ${item.completed ? 'is-completed' : 'is-pending'}`} key={item.id}>
-                              <div className="activity-entry-marker" />
-                              <div className="activity-entry-content">
-                                <div className="activity-entry-heading">
-                                  <div><b>{item.activity_type}</b><small>{item.activity_date ? new Date(item.activity_date).toLocaleString('ca-ES', { dateStyle: 'medium', timeStyle: 'short' }) : 'Data no indicada'}</small></div>
-                                  <span className={`activity-status ${item.completed ? 'done' : 'pending'}`}>{item.completed ? 'Feta' : 'Pendent'}</span>
-                                </div>
-                                {item.description && <p>{item.description}</p>}
-                                {item.activity_type === 'Tasques pendents' && <button type="button" className="activity-toggle" onClick={() => void toggleActivityCompleted(item)}>{item.completed ? 'Tornar a marcar com a pendent' : 'Marcar com a feta'}</button>}
-                              </div>
-                            </article>
-                          ))}</div>
-                      )}
-                      {showActivityFormFor === admission.id && (
-                        <form className="admission-form activity-form" onSubmit={event => void handleCreateActivity(event, admission.id)}>
-                          <p>Registra una trucada, un correu, una visita, una reunió, una nota o una tasca de seguiment.</p>
-                          <div className="admission-form-grid">
-                            <label>Tipus d’actuació
-                              <select value={activityType} onChange={event => setActivityType(event.target.value)}>
-                                <option>Trucada</option><option>Correu electrònic</option><option>Visita</option><option>Reunió</option><option>Nota</option><option>Tasques pendents</option>
-                              </select>
-                            </label>
-                            <label>Data i hora
-                              <input type="datetime-local" value={activityDate} onChange={event => setActivityDate(event.target.value)} />
-                            </label>
-                            <label className="activity-description">Descripció
-                              <textarea rows={3} maxLength={3000} value={activityDescription} onChange={event => setActivityDescription(event.target.value)} placeholder="Què s’ha fet o quina acció queda pendent?" />
-                            </label>
-                          </div>
-                          {activityFormError && <div className="auth-error" role="alert">{activityFormError}</div>}
-                          <div className="pupil-form-actions">
-                            <button className="secondary" type="button" onClick={() => { setShowActivityFormFor(null); setActivityFormError(''); }}>Cancel·lar</button>
-                            <button className="primary" type="submit" disabled={savingActivity}>{savingActivity ? 'Desant…' : 'Desar actuació'}</button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
+                    {/* L’historial d’actuacions s’ha retirat de la fitxa. Les dades existents es conserven a Supabase. */}
                   </div>
                 ))}
               </div>
