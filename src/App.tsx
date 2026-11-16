@@ -138,6 +138,12 @@ type AdmissionDetail = {
   first_choice: string | null;
   second_choice: string | null;
   place_type: string | null;
+  score: number | null;
+  pre_registration_code: string | null;
+  source_channels: string[];
+  source_other: string | null;
+  interview_date: string | null;
+  interview_observations: string | null;
   academic_year_name: string;
   course_name: string;
   stage: string;
@@ -801,6 +807,37 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     setSavingInterview(false);
   }
 
+  function updateAdmissionDraft(admissionId: string, patch: Partial<AdmissionDetail>) {
+    setAdmissions(current => current.map(item => item.id === admissionId ? { ...item, ...patch } : item));
+  }
+
+  async function handleSaveAdmissionDetails(event: FormEvent, admission: AdmissionDetail) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSavingAdmission(true);
+    setAdmissionFormError('');
+    const payload = {
+      status: admission.status,
+      first_choice: admission.first_choice?.trim() || null,
+      second_choice: admission.second_choice?.trim() || null,
+      score: admission.score === null || admission.score === undefined ? null : Number(admission.score),
+      pre_registration_code: admission.pre_registration_code?.trim() || null,
+      source_channels: admission.source_channels || [],
+      source_other: admission.source_channels?.includes('Altres') ? (admission.source_other?.trim() || null) : null,
+      interview_date: admission.interview_date || null,
+      interview_observations: admission.interview_observations?.trim() || null,
+    };
+    const { error: updateError } = await supabase.from('admissions').update(payload).eq('id', admission.id);
+    if (updateError) {
+      window.alert('No s’han pogut desar les dades de l’expedient: ' + updateError.message);
+      setSavingAdmission(false);
+      return;
+    }
+    setAdmissions(current => current.map(item => item.id === admission.id ? { ...item, ...payload } : item));
+    setSavingAdmission(false);
+    window.alert('Dades de l’expedient desades correctament.');
+  }
+
   async function openPupilProfile(pupil: Pupil) {
     setSelectedPupil(pupil);
     void loadFamilyData(pupil);
@@ -817,7 +854,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     setAdmissionsLoading(true);
     const { data: admissionRows, error: admissionError } = await supabase
       .from('admissions')
-      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type, score, pre_registration_code, source_channels, source_other, interview_date, interview_observations')
       .eq('pupil_id', pupil.id)
       .order('created_at', { ascending: false });
 
@@ -1299,10 +1336,52 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                     <div className="pupil-admission-item">
                       <div><small>Curs acadèmic</small><b>{admission.academic_year_name}</b></div>
                       <div><small>Curs sol·licitat</small><b>{admission.course_name}{admission.stage ? ` · ${admission.stage}` : ''}</b></div>
-                      <div><small>Estat</small><b>{admission.status}</b></div>
                       <div><small>Tipus de plaça sol·licitada</small><select aria-label="Tipus de plaça sol·licitada" value={admission.place_type || 'ORDINARIA'} onChange={async event => { const nextType = event.target.value; if (!supabase) return; const { error } = await supabase.from('admissions').update({ place_type: nextType }).eq('id', admission.id); if (error) { window.alert('No s’ha pogut desar el tipus de plaça: ' + error.message); return; } setAdmissions(current => current.map(item => item.id === admission.id ? { ...item, place_type: nextType } : item)); }}><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select></div>
-                      {admission.second_choice && <div><small>Segona opció</small><b>{admission.second_choice}</b></div>}
                     </div>
+                    <form className="admission-form" onSubmit={event => void handleSaveAdmissionDetails(event, admission)}>
+                      <h5>Dades de seguiment i preinscripció</h5>
+                      <div className="admission-form-grid">
+                        <label>Estat del procés
+                          <select value={admission.status} onChange={event => updateAdmissionDraft(admission.id, { status: event.target.value })}>
+                            {admissionStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+                          </select>
+                        </label>
+                        <label>Codi oficial de preinscripció
+                          <input maxLength={100} value={admission.pre_registration_code || ''} onChange={event => updateAdmissionDraft(admission.id, { pre_registration_code: event.target.value })} placeholder="Introdueix el codi oficial" />
+                        </label>
+                        <label>Primera opció
+                          <input maxLength={120} value={admission.first_choice || ''} onChange={event => updateAdmissionDraft(admission.id, { first_choice: event.target.value })} placeholder="Curs / centre de primera opció" />
+                        </label>
+                        <label>Segona opció
+                          <input maxLength={120} value={admission.second_choice || ''} onChange={event => updateAdmissionDraft(admission.id, { second_choice: event.target.value })} placeholder="Curs / centre de segona opció" />
+                        </label>
+                        <label>Puntuació
+                          <input type="number" step="0.01" min="0" value={admission.score ?? ''} onChange={event => updateAdmissionDraft(admission.id, { score: event.target.value === '' ? null : Number(event.target.value) })} placeholder="Punts" />
+                        </label>
+                        <fieldset className="pupil-notes-field">
+                          <legend>Com ens heu conegut?</legend>
+                          {['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Altres'].map(channel => (
+                            <label key={channel} className="guardian-primary-check"><input type="checkbox" checked={(admission.source_channels || []).includes(channel)} onChange={event => {
+                              const current = admission.source_channels || [];
+                              const next = event.target.checked ? [...current, channel] : current.filter(item => item !== channel);
+                              updateAdmissionDraft(admission.id, { source_channels: next });
+                            }} /> {channel}</label>
+                          ))}
+                        </fieldset>
+                        {admission.source_channels?.includes('Altres') && <label>Especifica com ens heu conegut
+                          <input maxLength={250} value={admission.source_other || ''} onChange={event => updateAdmissionDraft(admission.id, { source_other: event.target.value })} />
+                        </label>}
+                        <label>Data de l’entrevista
+                          <input type="datetime-local" value={toLocalDateTimeValue(admission.interview_date)} onChange={event => updateAdmissionDraft(admission.id, { interview_date: event.target.value ? new Date(event.target.value).toISOString() : null })} />
+                        </label>
+                        <label className="interview-observations">Observacions i seguiment de l’entrevista
+                          <textarea rows={4} maxLength={10000} value={admission.interview_observations || ''} onChange={event => updateAdmissionDraft(admission.id, { interview_observations: event.target.value })} placeholder="Anota aquí les observacions i actualitzacions del seguiment…" />
+                        </label>
+                      </div>
+                      <div className="pupil-form-actions">
+                        <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades de l’expedient'}</button>
+                      </div>
+                    </form>
                     <div className="interviews-panel">
                       <div className="pupil-admissions-heading">
                         <h5>Entrevistes d’aquest expedient</h5>
