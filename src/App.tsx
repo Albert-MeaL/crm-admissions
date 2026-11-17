@@ -819,6 +819,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     const score = admission.score === null || admission.score === undefined ? null : Number(admission.score);
     if (score !== null && (!Number.isInteger(score) || score < 0 || score > 100)) {
       window.alert('La puntuació ha de ser un nombre enter entre 0 i 100.');
+      setSavingAdmission(false);
       return;
     }
     const payload = {
