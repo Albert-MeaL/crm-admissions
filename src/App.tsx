@@ -2097,6 +2097,31 @@ function PlacesSection({ role }: { role: string }) {
 
 
 
+type EventRegistrationRecord = {
+  id: string;
+  event_id: string;
+  submitted_at: string;
+  registration_status: 'pending' | 'reviewed' | string;
+  guardian_first_name: string | null;
+  guardian_last_name: string | null;
+  guardian_email: string | null;
+  guardian_phone: string | null;
+  address: string | null;
+  postal_code: string | null;
+  city: string | null;
+  notes: string | null;
+};
+type EventRegistrationPupil = {
+  id: string;
+  registration_id: string;
+  first_name: string;
+  last_name: string;
+  birth_date: string | null;
+  current_school: string | null;
+  requested_course: string | null;
+};
+type EventRegistrationCounts = { registrations: number; pupils: number; pending: number; reviewed: number };
+
 type OpenDayRecord = {
   id: string;
   academic_year_id: string;
@@ -2111,6 +2136,13 @@ type OpenDayRecord = {
 
 function EventsSection({ role }: { role: string }) {
   const [events, setEvents] = useState<OpenDayRecord[]>([]);
+  const [registrationCounts, setRegistrationCounts] = useState<Record<string, EventRegistrationCounts>>({});
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [registrations, setRegistrations] = useState<EventRegistrationRecord[]>([]);
+  const [registrationPupils, setRegistrationPupils] = useState<EventRegistrationPupil[]>([]);
+  const [registrationsLoading, setRegistrationsLoading] = useState(false);
+  const [registrationsError, setRegistrationsError] = useState('');
+  const [updatingRegistrationId, setUpdatingRegistrationId] = useState<string | null>(null);
   const [years, setYears] = useState<AcademicYearOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2149,11 +2181,110 @@ function EventsSection({ role }: { role: string }) {
       return;
     }
     const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    const eventOptions = (eventRows ?? []) as OpenDayRecord[];
     setYears(yearOptions);
     const activeYear = yearOptions.find(year => year.is_active) || yearOptions[0];
     if (!yearId && activeYear) setYearId(activeYear.id);
-    setEvents((eventRows ?? []) as OpenDayRecord[]);
+    setEvents(eventOptions);
+
+    const { data: registrationRows, error: registrationError } = await supabase
+      .from('event_registrations')
+      .select('id, event_id, registration_status')
+      .in('event_id', eventOptions.map(item => item.id));
+    if (registrationError) {
+      setError('Els esdeveniments s’han carregat, però no s’han pogut consultar els recomptes d’inscripcions: ' + registrationError.message);
+      setRegistrationCounts({});
+    } else {
+      const counts: Record<string, EventRegistrationCounts> = {};
+      eventOptions.forEach(item => { counts[item.id] = { registrations: 0, pupils: 0, pending: 0, reviewed: 0 }; });
+      (registrationRows ?? []).forEach((row: any) => {
+        const count = counts[row.event_id];
+        if (!count) return;
+        count.registrations += 1;
+        if (row.registration_status === 'pending') count.pending += 1;
+        if (row.registration_status === 'reviewed') count.reviewed += 1;
+      });
+      const registrationIds = (registrationRows ?? []).map((row: any) => row.id);
+      if (registrationIds.length) {
+        const { data: pupilRows, error: pupilCountError } = await supabase
+          .from('event_registration_pupils').select('id, registration_id').in('registration_id', registrationIds);
+        if (pupilCountError) {
+          setError('S’han carregat les inscripcions, però no s’ha pogut completar el recompte d’alumnes: ' + pupilCountError.message);
+        } else {
+          const registrationEvent = new Map((registrationRows ?? []).map((row: any) => [row.id, row.event_id]));
+          (pupilRows ?? []).forEach((row: any) => {
+            const eventId = registrationEvent.get(row.registration_id) as string | undefined;
+            if (eventId && counts[eventId]) counts[eventId].pupils += 1;
+          });
+        }
+      }
+      setRegistrationCounts(counts);
+    }
     setLoading(false);
+  }
+
+  async function openEventRegistrations(eventId: string) {
+    if (!supabase) return;
+    if (selectedEventId === eventId) {
+      setSelectedEventId(null);
+      setRegistrations([]);
+      setRegistrationPupils([]);
+      setRegistrationsError('');
+      return;
+    }
+    setSelectedEventId(eventId);
+    setRegistrationsLoading(true);
+    setRegistrationsError('');
+    setRegistrations([]);
+    setRegistrationPupils([]);
+    const { data: rows, error: queryError } = await supabase
+      .from('event_registrations')
+      .select('id, event_id, submitted_at, registration_status, guardian_first_name, guardian_last_name, guardian_email, guardian_phone, address, postal_code, city, notes')
+      .eq('event_id', eventId)
+      .order('submitted_at', { ascending: false });
+    if (queryError) {
+      setRegistrationsError('No s’han pogut carregar les inscripcions: ' + queryError.message);
+      setRegistrationsLoading(false);
+      return;
+    }
+    const registrationRows = (rows ?? []) as EventRegistrationRecord[];
+    setRegistrations(registrationRows);
+    if (registrationRows.length) {
+      const { data: pupilRows, error: pupilError } = await supabase
+        .from('event_registration_pupils')
+        .select('id, registration_id, first_name, last_name, birth_date, current_school, requested_course')
+        .in('registration_id', registrationRows.map(row => row.id))
+        .order('created_at', { ascending: true });
+      if (pupilError) setRegistrationsError('Les inscripcions s’han carregat, però no els alumnes: ' + pupilError.message);
+      else setRegistrationPupils((pupilRows ?? []) as EventRegistrationPupil[]);
+    }
+    setRegistrationsLoading(false);
+  }
+
+  async function updateRegistrationStatus(registration: EventRegistrationRecord, nextStatus: 'pending' | 'reviewed') {
+    if (!supabase || !isAdmin) return;
+    const previousStatus = registration.registration_status;
+    setUpdatingRegistrationId(registration.id);
+    setRegistrationsError('');
+    const { error: updateError } = await supabase
+      .from('event_registrations').update({ registration_status: nextStatus }).eq('id', registration.id);
+    if (updateError) {
+      setRegistrationsError('No s’ha pogut actualitzar l’estat: ' + updateError.message);
+    } else {
+      setRegistrations(current => current.map(row => row.id === registration.id ? { ...row, registration_status: nextStatus } : row));
+      setRegistrationCounts(current => {
+        const next = { ...current };
+        const count = next[registration.event_id];
+        if (count) next[registration.event_id] = {
+          ...count,
+          pending: count.pending + (nextStatus === 'pending' ? 1 : 0) - (previousStatus === 'pending' ? 1 : 0),
+          reviewed: count.reviewed + (nextStatus === 'reviewed' ? 1 : 0) - (previousStatus === 'reviewed' ? 1 : 0),
+        };
+        return next;
+      });
+      setMessage('Estat de revisió actualitzat.');
+    }
+    setUpdatingRegistrationId(null);
   }
 
   useEffect(() => { void loadEvents(); }, []);
@@ -2314,22 +2445,37 @@ function EventsSection({ role }: { role: string }) {
       <div className="empty"><h3>Encara no hi ha esdeveniments</h3><p>{isAdmin ? 'Crea el primer esdeveniment amb el botó «Nou esdeveniment».' : 'Quan es creïn esdeveniments, apareixeran en aquesta secció.'}</p></div>
     ) : <div className="places-table-wrap">
       <table className="places-table">
-        <thead><tr><th>Esdeveniment</th><th>Tipus</th><th>Data i hora</th><th>Curs acadèmic</th><th>Estat</th><th>Formulari</th>{isAdmin && <th>Accions</th>}</tr></thead>
-        <tbody>{events.map(item => <tr key={item.id}>
-          <td><b>{item.event_name}</b>{item.description && <div><small>{item.description}</small></div>}</td>
-          <td>{item.event_type || '—'}</td>
-          <td>{new Date(item.event_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' })}{item.end_time ? ` – ${item.end_time.slice(0,5)}` : ''}</td>
-          <td>{yearName.get(item.academic_year_id) || '—'}</td>
-          <td>{statusLabels[item.event_status] || item.event_status}</td>
-          <td>{item.registration_form_url ? <a href={item.registration_form_url} target="_blank" rel="noreferrer">Obrir formulari</a> : '—'}</td>
-          {isAdmin && <td>
-            <div className="pupil-form-actions">
-              <button className="secondary" type="button" onClick={() => startEdit(item)}>Editar</button>
-              <button className="secondary" type="button" onClick={() => void handleDelete(item)}>Eliminar</button>
-            </div>
-          </td>}
-        </tr>)}</tbody>
+        <thead><tr><th>Esdeveniment</th><th>Tipus</th><th>Data i hora</th><th>Curs acadèmic</th><th>Estat</th><th>Inscripcions</th><th>Formulari</th>{isAdmin && <th>Accions</th>}</tr></thead>
+        <tbody>{events.map(item => {
+          const count = registrationCounts[item.id] || { registrations: 0, pupils: 0, pending: 0, reviewed: 0 };
+          return <tr key={item.id}>
+            <td><b>{item.event_name}</b>{item.description && <div><small>{item.description}</small></div>}</td>
+            <td>{item.event_type || '—'}</td>
+            <td>{new Date(item.event_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' })}{item.end_time ? ` – ${item.end_time.slice(0,5)}` : ''}</td>
+            <td>{yearName.get(item.academic_year_id) || '—'}</td>
+            <td>{statusLabels[item.event_status] || item.event_status}</td>
+            <td><b>{count.registrations}</b> inscripcions · {count.pupils} alumnes<div><small>{count.pending} pendents · {count.reviewed} revisades</small></div><button type="button" className="secondary" onClick={() => void openEventRegistrations(item.id)}>{selectedEventId === item.id ? 'Tancar detall' : 'Veure inscripcions'}</button></td>
+            <td>{item.registration_form_url ? <a href={item.registration_form_url} target="_blank" rel="noreferrer">Obrir formulari</a> : '—'}</td>
+            {isAdmin && <td><div className="pupil-form-actions"><button className="secondary" type="button" onClick={() => startEdit(item)}>Editar</button><button className="secondary" type="button" onClick={() => void handleDelete(item)}>Eliminar</button></div></td>}
+          </tr>;
+        })}</tbody>
       </table>
+      {selectedEventId && <section className="pupil-profile" aria-label="Detall de les inscripcions">
+        <div className="pupil-profile-header"><div><span className="pupil-profile-kicker">INSCRIPCIONS DE L’ESDEVENIMENT</span><h3>{events.find(item => item.id === selectedEventId)?.event_name}</h3><p>{registrations.length} inscripcions · {registrationPupils.length} alumnes</p></div><button className="secondary" type="button" onClick={() => { setSelectedEventId(null); setRegistrations([]); setRegistrationPupils([]); }}>Tancar detall</button></div>
+        {registrationsError && <div className="auth-error" role="alert">{registrationsError}</div>}
+        {registrationsLoading ? <p className="pupils-status">Carregant inscripcions…</p> : registrations.length === 0 ? <p className="pupils-empty">Encara no hi ha inscripcions per a aquest esdeveniment.</p> : <div className="pupil-guardian-list">
+          {registrations.map(registration => {
+            const children = registrationPupils.filter(pupil => pupil.registration_id === registration.id);
+            const guardianName = `${registration.guardian_first_name || ''} ${registration.guardian_last_name || ''}`.trim() || 'Tutor/a no indicat';
+            return <article className="pupil-guardian-item" key={registration.id}>
+              <div><small>Tutor/a · {new Date(registration.submitted_at).toLocaleString('ca-ES')}</small><b>{guardianName}</b><span>{registration.guardian_email || 'Sense correu'} · {registration.guardian_phone || 'Sense telèfon'}</span>{(registration.address || registration.city || registration.postal_code) && <small>{[registration.address, registration.postal_code, registration.city].filter(Boolean).join(', ')}</small>}</div>
+              <div><small>Estat de revisió</small>{isAdmin ? <select aria-label={`Estat de revisió de ${guardianName}`} value={registration.registration_status} disabled={updatingRegistrationId === registration.id} onChange={event => void updateRegistrationStatus(registration, event.target.value as 'pending' | 'reviewed')}><option value="pending">Pendent</option><option value="reviewed">Revisada</option></select> : <b>{registration.registration_status === 'reviewed' ? 'Revisada' : registration.registration_status === 'pending' ? 'Pendent' : registration.registration_status}</b>}</div>
+              <div className="pupil-notes-field"><small>Alumnes inscrits ({children.length})</small>{children.length ? children.map(child => <div key={child.id} className="pupil-sibling-item"><div><b>{child.first_name} {child.last_name}</b><small>{[child.requested_course, child.current_school, child.birth_date ? new Date(child.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : null].filter(Boolean).join(' · ') || 'Dades complementàries no indicades'}</small></div></div>) : <span>No hi ha alumnes associats.</span>}</div>
+              {registration.notes && <div className="pupil-profile-notes"><small>Observacions</small><p>{registration.notes}</p></div>}
+            </article>;
+          })}
+        </div>}
+      </section>}
     </div>}
   </section>;
 }
