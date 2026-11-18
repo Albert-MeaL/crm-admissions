@@ -2110,6 +2110,7 @@ type EventRegistrationRecord = {
   postal_code: string | null;
   city: string | null;
   notes: string | null;
+  linked_family_id: string | null;
 };
 type EventRegistrationPupil = {
   id: string;
@@ -2143,6 +2144,13 @@ function EventsSection({ role }: { role: string }) {
   const [registrationsLoading, setRegistrationsLoading] = useState(false);
   const [registrationsError, setRegistrationsError] = useState('');
   const [updatingRegistrationId, setUpdatingRegistrationId] = useState<string | null>(null);
+  const [familyLinkRegistrationId, setFamilyLinkRegistrationId] = useState<string | null>(null);
+  const [familyMatches, setFamilyMatches] = useState<Array<{ id: string; family_name: string; guardian_names: string[] }>>([]);
+  const [familyMatchLoading, setFamilyMatchLoading] = useState(false);
+  const [familyLinkSaving, setFamilyLinkSaving] = useState(false);
+  const [familyLinkError, setFamilyLinkError] = useState('');
+  const [familyLinkMessage, setFamilyLinkMessage] = useState('');
+  const [newFamilyName, setNewFamilyName] = useState('');
   const [years, setYears] = useState<AcademicYearOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2239,7 +2247,7 @@ function EventsSection({ role }: { role: string }) {
     setRegistrationPupils([]);
     const { data: rows, error: queryError } = await supabase
       .from('event_registrations')
-      .select('id, event_id, submitted_at, registration_status, guardian_first_name, guardian_last_name, guardian_email, guardian_phone, address, postal_code, city, notes')
+      .select('id, event_id, submitted_at, registration_status, guardian_first_name, guardian_last_name, guardian_email, guardian_phone, address, postal_code, city, notes, linked_family_id')
       .eq('event_id', eventId)
       .order('submitted_at', { ascending: false });
     if (queryError) {
@@ -2259,6 +2267,105 @@ function EventsSection({ role }: { role: string }) {
       else setRegistrationPupils((pupilRows ?? []) as EventRegistrationPupil[]);
     }
     setRegistrationsLoading(false);
+  }
+
+  async function openFamilyLinker(registration: EventRegistrationRecord) {
+    if (!supabase || !isAdmin) return;
+    setFamilyLinkRegistrationId(registration.id);
+    setFamilyMatches([]);
+    setFamilyLinkError('');
+    setFamilyLinkMessage('');
+    setFamilyMatchLoading(true);
+    setNewFamilyName(`Família ${registration.guardian_last_name || ''}`.trim());
+    if (registration.linked_family_id) {
+      setFamilyLinkMessage('Aquesta inscripció ja està vinculada a una família. Pots seleccionar una altra família només després de revisar-ne les dades.');
+    }
+
+    const email = registration.guardian_email?.trim();
+    const phone = registration.guardian_phone?.trim();
+    if (!email && !phone) {
+      setFamilyLinkError('La inscripció no conté correu electrònic ni telèfon per buscar coincidències. Pots crear una família nova.');
+      setFamilyMatchLoading(false);
+      return;
+    }
+
+    const queries = await Promise.all([
+      email ? supabase.from('guardians').select('id, family_id, first_name, last_name, email, phone').ilike('email', email) : Promise.resolve({ data: [], error: null } as any),
+      phone ? supabase.from('guardians').select('id, family_id, first_name, last_name, email, phone').eq('phone', phone) : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    const lookupError = queries.find(result => result.error)?.error;
+    if (lookupError) {
+      setFamilyLinkError('No s’han pogut cercar famílies coincidents: ' + lookupError.message);
+      setFamilyMatchLoading(false);
+      return;
+    }
+    const guardians = [...(queries[0].data ?? []), ...(queries[1].data ?? [])];
+    const byId = new Map(guardians.map((guardian: any) => [guardian.id, guardian]));
+    const familyIds = [...new Set(guardians.map((guardian: any) => guardian.family_id).filter(Boolean))] as string[];
+    if (familyIds.length) {
+      const { data: familyRows, error: familyError } = await supabase.from('families').select('id, family_name').in('id', familyIds);
+      if (familyError) {
+        setFamilyLinkError('S’han trobat contactes coincidents, però no s’han pogut consultar les famílies: ' + familyError.message);
+        setFamilyMatchLoading(false);
+        return;
+      }
+      setFamilyMatches((familyRows ?? []).map((family: any) => ({
+        id: family.id,
+        family_name: family.family_name,
+        guardian_names: [...byId.values()].filter((guardian: any) => guardian.family_id === family.id).map((guardian: any) => `${guardian.first_name} ${guardian.last_name || ''}`.trim()),
+      })));
+    }
+    setFamilyMatchLoading(false);
+  }
+
+  async function linkRegistrationToFamily(registration: EventRegistrationRecord, familyId: string) {
+    if (!supabase || !isAdmin) return;
+    setFamilyLinkSaving(true);
+    setFamilyLinkError('');
+    const { error: updateError } = await supabase.from('event_registrations').update({ linked_family_id: familyId }).eq('id', registration.id);
+    if (updateError) {
+      setFamilyLinkError('No s’ha pogut vincular la família: ' + updateError.message);
+    } else {
+      setRegistrations(current => current.map(row => row.id === registration.id ? { ...row, linked_family_id: familyId } : row));
+      setFamilyLinkMessage('Família vinculada correctament a la inscripció.');
+    }
+    setFamilyLinkSaving(false);
+  }
+
+  async function createFamilyFromRegistration(registration: EventRegistrationRecord) {
+    if (!supabase || !isAdmin) return;
+    if (!newFamilyName.trim()) {
+      setFamilyLinkError('Indica el nom de la família abans de crear-la.');
+      return;
+    }
+    setFamilyLinkSaving(true);
+    setFamilyLinkError('');
+    const { data: family, error: familyError } = await supabase.from('families').insert({
+      family_name: newFamilyName.trim(),
+      address: registration.address,
+      postal_code: registration.postal_code,
+      city: registration.city,
+    }).select('id, family_name').single();
+    if (familyError || !family) {
+      setFamilyLinkError('No s’ha pogut crear la família: ' + (familyError?.message || 'No s’ha retornat el registre creat.'));
+      setFamilyLinkSaving(false);
+      return;
+    }
+    const { error: guardianError } = await supabase.from('guardians').insert({
+      family_id: family.id,
+      first_name: registration.guardian_first_name?.trim() || 'Tutor/a',
+      last_name: registration.guardian_last_name?.trim() || null,
+      relationship: 'Tutor/a legal',
+      phone: registration.guardian_phone,
+      email: registration.guardian_email,
+    });
+    if (guardianError) {
+      setFamilyLinkError('La família s’ha creat, però no s’ha pogut crear el contacte del tutor: ' + guardianError.message + '. No tornis a crear la família; revisa-la abans de continuar.');
+      setFamilyLinkSaving(false);
+      return;
+    }
+    await linkRegistrationToFamily(registration, family.id);
+    setFamilyLinkSaving(false);
   }
 
   async function updateRegistrationStatus(registration: EventRegistrationRecord, nextStatus: 'pending' | 'reviewed') {
@@ -2469,6 +2576,25 @@ function EventsSection({ role }: { role: string }) {
             const guardianName = `${registration.guardian_first_name || ''} ${registration.guardian_last_name || ''}`.trim() || 'Tutor/a no indicat';
             return <article className="pupil-guardian-item" key={registration.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(180px, 220px)', alignItems: 'start', gap: '12px', width: '100%', maxWidth: 'none', boxSizing: 'border-box', margin: 0 }}>
               <div style={{ minWidth: 0 }}><small>Tutor/a · {new Date(registration.submitted_at).toLocaleString('ca-ES')}</small><b>{guardianName}</b><span>{registration.guardian_email || 'Sense correu'} · {registration.guardian_phone || 'Sense telèfon'}</span>{(registration.address || registration.city || registration.postal_code) && <small>{[registration.address, registration.postal_code, registration.city].filter(Boolean).join(', ')}</small>}</div>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                <div><small>Vinculació amb el CRM</small><b>{registration.linked_family_id ? 'Família vinculada' : 'Família pendent de vincular'}</b></div>
+                {isAdmin && <button type="button" className="secondary" onClick={() => void openFamilyLinker(registration)}>{registration.linked_family_id ? 'Revisar família vinculada' : 'Vincular / crear família'}</button>}
+              </div>
+              {familyLinkRegistrationId === registration.id && isAdmin && <div className="pupil-family-section" style={{ gridColumn: '1 / -1', width: '100%', boxSizing: 'border-box' }}>
+                <h4>Vincular família al CRM</h4>
+                <p className="pupils-status">Busquem coincidències pel correu electrònic i el telèfon del tutor. Revisa els resultats abans de vincular.</p>
+                {familyMatchLoading ? <p className="pupils-status">Cercant famílies coincidents…</p> : familyMatches.length ? <div className="pupil-sibling-candidates">
+                  {familyMatches.map(family => <div className="pupil-sibling-candidate" key={family.id}><div><b>{family.family_name}</b><small>{family.guardian_names.join(', ') || 'Contacte familiar coincident'}</small></div><button type="button" className="secondary" disabled={familyLinkSaving} onClick={() => void linkRegistrationToFamily(registration, family.id)}>Vincular aquesta família</button></div>)}
+                </div> : !familyMatchLoading && <p className="pupils-status">No s’han trobat famílies coincidents amb les dades de contacte disponibles.</p>}
+                <div className="pupil-form" style={{ marginTop: '12px' }}>
+                  <h4>Crear una família nova</h4>
+                  {familyMatches.length > 0 && <p className="auth-error">Ja hi ha possibles coincidències. Crea una família nova només si has comprovat que no és cap de les famílies mostrades.</p>}
+                  <label>Nom de la família *<input maxLength={150} value={newFamilyName} onChange={event => setNewFamilyName(event.target.value)} /></label>
+                  <div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => { setFamilyLinkRegistrationId(null); setFamilyLinkError(''); setFamilyLinkMessage(''); }}>Tancar</button><button type="button" className="primary" disabled={familyLinkSaving || familyMatchLoading} onClick={() => void createFamilyFromRegistration(registration)}>{familyLinkSaving ? 'Desant…' : 'Crear família i tutor'}</button></div>
+                </div>
+                {familyLinkError && <div className="auth-error" role="alert">{familyLinkError}</div>}
+                {familyLinkMessage && <div className="auth-message" role="status">{familyLinkMessage}</div>}
+              </div>}
               <div><small>Estat de revisió</small>{isAdmin ? <select aria-label={`Estat de revisió de ${guardianName}`} value={registration.registration_status} disabled={updatingRegistrationId === registration.id} onChange={event => void updateRegistrationStatus(registration, event.target.value as 'pending' | 'reviewed')}><option value="pending">Pendent</option><option value="reviewed">Revisada</option></select> : <b>{registration.registration_status === 'reviewed' ? 'Revisada' : registration.registration_status === 'pending' ? 'Pendent' : registration.registration_status}</b>}</div>
               <div className="pupil-notes-field" style={{ gridColumn: '1 / -1', minWidth: 0, width: '100%', boxSizing: 'border-box' }}><small>Alumnes inscrits ({children.length})</small>{children.length ? children.map(child => <div key={child.id} className="pupil-sibling-item"><div><b>{child.first_name} {child.last_name}</b><small>{[child.requested_course, child.current_school, child.birth_date ? new Date(child.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : null].filter(Boolean).join(' · ') || 'Dades complementàries no indicades'}</small></div></div>) : <span>No hi ha alumnes associats.</span>}</div>
               {registration.notes && <div className="pupil-profile-notes" style={{ gridColumn: '1 / -1' }}><small>Observacions</small><p>{registration.notes}</p></div>}
