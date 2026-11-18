@@ -2120,6 +2120,7 @@ type EventRegistrationPupil = {
   birth_date: string | null;
   current_school: string | null;
   requested_course: string | null;
+  linked_pupil_id: string | null;
 };
 type EventRegistrationCounts = { registrations: number; pupils: number; pending: number; reviewed: number };
 
@@ -2151,6 +2152,12 @@ function EventsSection({ role }: { role: string }) {
   const [familyLinkError, setFamilyLinkError] = useState('');
   const [familyLinkMessage, setFamilyLinkMessage] = useState('');
   const [newFamilyName, setNewFamilyName] = useState('');
+  const [pupilLinkId, setPupilLinkId] = useState<string | null>(null);
+  const [pupilMatches, setPupilMatches] = useState<Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>>([]);
+  const [pupilMatchLoading, setPupilMatchLoading] = useState(false);
+  const [pupilLinkSaving, setPupilLinkSaving] = useState(false);
+  const [pupilLinkError, setPupilLinkError] = useState('');
+  const [pupilLinkMessage, setPupilLinkMessage] = useState('');
   const [years, setYears] = useState<AcademicYearOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2260,7 +2267,7 @@ function EventsSection({ role }: { role: string }) {
     if (registrationRows.length) {
       const { data: pupilRows, error: pupilError } = await supabase
         .from('event_registration_pupils')
-        .select('id, registration_id, first_name, last_name, birth_date, current_school, requested_course')
+        .select('id, registration_id, first_name, last_name, birth_date, current_school, requested_course, linked_pupil_id')
         .in('registration_id', registrationRows.map(row => row.id))
         .order('created_at', { ascending: true });
       if (pupilError) setRegistrationsError('Les inscripcions s’han carregat, però no els alumnes: ' + pupilError.message);
@@ -2366,6 +2373,66 @@ function EventsSection({ role }: { role: string }) {
     }
     await linkRegistrationToFamily(registration, family.id);
     setFamilyLinkSaving(false);
+  }
+
+  async function openPupilLinker(child: EventRegistrationPupil) {
+    if (!supabase || !isAdmin) return;
+    setPupilLinkId(child.id);
+    setPupilMatches([]);
+    setPupilLinkError('');
+    setPupilLinkMessage('');
+    setPupilMatchLoading(true);
+    let query = supabase.from('pupils')
+      .select('id, first_name, last_name, birth_date, current_school, family_id')
+      .ilike('first_name', child.first_name.trim())
+      .ilike('last_name', child.last_name.trim());
+    if (child.birth_date) query = query.eq('birth_date', child.birth_date);
+    const { data, error: searchError } = await query.limit(10);
+    if (searchError) {
+      setPupilLinkError('No s’ha pogut cercar l’alumne al CRM: ' + searchError.message);
+    } else {
+      setPupilMatches((data ?? []) as Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>);
+      if (child.linked_pupil_id) setPupilLinkMessage('Aquest alumne ja està vinculat a una fitxa del CRM. Revisa les dades abans de canviar la vinculació.');
+      else if (!(data ?? []).length) setPupilLinkMessage('No s’han trobat coincidències amb el nom, els cognoms' + (child.birth_date ? ' i la data de naixement' : '') + '. Pots crear una fitxa nova si has comprovat les dades.');
+    }
+    setPupilMatchLoading(false);
+  }
+
+  async function linkRegistrationPupil(child: EventRegistrationPupil, pupilId: string) {
+    if (!supabase || !isAdmin) return;
+    setPupilLinkSaving(true);
+    setPupilLinkError('');
+    const { error: updateError } = await supabase.from('event_registration_pupils').update({ linked_pupil_id: pupilId }).eq('id', child.id);
+    if (updateError) setPupilLinkError('No s’ha pogut vincular l’alumne: ' + updateError.message);
+    else {
+      setRegistrationPupils(current => current.map(row => row.id === child.id ? { ...row, linked_pupil_id: pupilId } : row));
+      setPupilLinkMessage('Alumne vinculat correctament a la fitxa del CRM.');
+    }
+    setPupilLinkSaving(false);
+  }
+
+  async function createPupilFromRegistration(registration: EventRegistrationRecord, child: EventRegistrationPupil) {
+    if (!supabase || !isAdmin) return;
+    if (!registration.linked_family_id) {
+      setPupilLinkError('Primer cal vincular la família de la inscripció.');
+      return;
+    }
+    setPupilLinkSaving(true);
+    setPupilLinkError('');
+    const { data: pupil, error: createError } = await supabase.from('pupils').insert({
+      family_id: registration.linked_family_id,
+      first_name: child.first_name.trim(),
+      last_name: child.last_name.trim(),
+      birth_date: child.birth_date,
+      current_school: child.current_school,
+    }).select('id').single();
+    if (createError || !pupil) {
+      setPupilLinkError('No s’ha pogut crear la fitxa de l’alumne: ' + (createError?.message || 'No s’ha retornat el registre creat.'));
+      setPupilLinkSaving(false);
+      return;
+    }
+    await linkRegistrationPupil(child, pupil.id);
+    setPupilLinkSaving(false);
   }
 
   async function updateRegistrationStatus(registration: EventRegistrationRecord, nextStatus: 'pending' | 'reviewed') {
@@ -2596,7 +2663,7 @@ function EventsSection({ role }: { role: string }) {
                 {familyLinkMessage && <div className="auth-message" role="status">{familyLinkMessage}</div>}
               </div>}
               <div><small>Estat de revisió</small>{isAdmin ? <select aria-label={`Estat de revisió de ${guardianName}`} value={registration.registration_status} disabled={updatingRegistrationId === registration.id} onChange={event => void updateRegistrationStatus(registration, event.target.value as 'pending' | 'reviewed')}><option value="pending">Pendent</option><option value="reviewed">Revisada</option></select> : <b>{registration.registration_status === 'reviewed' ? 'Revisada' : registration.registration_status === 'pending' ? 'Pendent' : registration.registration_status}</b>}</div>
-              <div className="pupil-notes-field" style={{ gridColumn: '1 / -1', minWidth: 0, width: '100%', boxSizing: 'border-box' }}><small>Alumnes inscrits ({children.length})</small>{children.length ? children.map(child => <div key={child.id} className="pupil-sibling-item"><div><b>{child.first_name} {child.last_name}</b><small>{[child.requested_course, child.current_school, child.birth_date ? new Date(child.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : null].filter(Boolean).join(' · ') || 'Dades complementàries no indicades'}</small></div></div>) : <span>No hi ha alumnes associats.</span>}</div>
+              <div className="pupil-notes-field" style={{ gridColumn: '1 / -1', minWidth: 0, width: '100%', boxSizing: 'border-box' }}><small>Alumnes inscrits ({children.length})</small>{children.length ? children.map(child => <div key={child.id} className="pupil-sibling-item" style={{ display: 'block' }}><div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}><div><b>{child.first_name} {child.last_name}</b><small>{[child.requested_course, child.current_school, child.birth_date ? new Date(child.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : null].filter(Boolean).join(' · ') || 'Dades complementàries no indicades'}</small><small>{child.linked_pupil_id ? 'Fitxa del CRM vinculada' : 'Pendent de vincular al CRM'}</small></div>{isAdmin && <button type="button" className="secondary" onClick={() => void openPupilLinker(child)}>{child.linked_pupil_id ? 'Revisar vinculació' : 'Vincular / crear alumne'}</button>}</div>{pupilLinkId === child.id && isAdmin && <div className="pupil-family-section" style={{ marginTop: '10px' }}><h4>Vincular alumne al CRM</h4><p className="pupils-status">Cerquem coincidències pel nom i els cognoms{child.birth_date ? ' i la data de naixement' : ''}. Revisa les dades abans de vincular.</p>{pupilMatchLoading ? <p className="pupils-status">Cercant alumnes coincidents…</p> : pupilMatches.length ? <div className="pupil-sibling-candidates">{pupilMatches.map(match => <div className="pupil-sibling-candidate" key={match.id}><div><b>{match.first_name} {match.last_name}</b><small>{[match.birth_date, match.current_school, match.family_id === registration.linked_family_id ? 'Mateixa família' : match.family_id ? 'Associat a una altra família' : 'Sense família vinculada'].filter(Boolean).join(' · ')}</small></div><button type="button" className="secondary" disabled={pupilLinkSaving} onClick={() => void linkRegistrationPupil(child, match.id)}>Vincular aquesta fitxa</button></div>)}</div> : !pupilMatchLoading && <p className="pupils-status">No s’han trobat alumnes coincidents.</p>}{!pupilMatches.length && <div className="pupil-form"><h4>Crear una fitxa nova</h4>{!registration.linked_family_id && <p className="auth-error">Cal vincular primer la família abans de crear l’alumne.</p>}<div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => { setPupilLinkId(null); setPupilLinkError(''); setPupilLinkMessage(''); }}>Tancar</button><button type="button" className="primary" disabled={pupilLinkSaving || !registration.linked_family_id || pupilMatchLoading} onClick={() => void createPupilFromRegistration(registration, child)}>{pupilLinkSaving ? 'Desant…' : 'Crear alumne i vincular'}</button></div></div>}{pupilLinkError && <div className="auth-error" role="alert">{pupilLinkError}</div>}{pupilLinkMessage && <div className="auth-message" role="status">{pupilLinkMessage}</div>}</div>}</div>) : <span>No hi ha alumnes associats.</span>}</div>
               {registration.notes && <div className="pupil-profile-notes" style={{ gridColumn: '1 / -1' }}><small>Observacions</small><p>{registration.notes}</p></div>}
             </article>;
           })}
