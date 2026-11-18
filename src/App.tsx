@@ -2470,7 +2470,8 @@ function EventsSection({ role }: { role: string }) {
       setAdmissionCreatingId(null);
       return;
     }
-    const { data: existing, error: existingError } = await supabase.from('admissions').select('id')
+    const { data: existing, error: existingError } = await supabase.from('admissions')
+      .select('id, status, course_offering_id, source, first_contact_date')
       .eq('pupil_id', child.linked_pupil_id).eq('academic_year_id', event.academic_year_id).limit(1);
     if (existingError) {
       setAdmissionErrors(current => ({ ...current, [child.id]: 'No s’ha pogut comprovar si ja existeix un expedient: ' + existingError.message }));
@@ -2478,7 +2479,9 @@ function EventsSection({ role }: { role: string }) {
       return;
     }
     if (existing?.length) {
-      setAdmissionMessages(current => ({ ...current, [child.id]: `Aquest alumne ja té un expedient per a ${years.find(y => y.id === event.academic_year_id)?.name || 'aquest any acadèmic'}. No se n’ha creat cap de nou.` }));
+      const currentAdmission = existing[0];
+      const existingCourse = courseCode;
+      setAdmissionMessages(current => ({ ...current, [child.id]: `Ja existeix un expedient per a ${existingCourse} (${years.find(y => y.id === event.academic_year_id)?.name || 'aquest any acadèmic'}). Estat: ${currentAdmission.status || 'sense estat indicat'}. Identificador: ${currentAdmission.id}. No s’ha creat cap duplicat.` }));
       setAdmissionCreatingId(null);
       return;
     }
@@ -2487,6 +2490,7 @@ function EventsSection({ role }: { role: string }) {
       academic_year_id: event.academic_year_id,
       course_offering_id: offering.id,
       status: 'Nou contacte',
+      source: 'Portes obertes',
       place_type: 'ORDINARIA',
       first_contact_date: registration.submitted_at.slice(0, 10),
     });
