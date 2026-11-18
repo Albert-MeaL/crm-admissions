@@ -2385,18 +2385,26 @@ function EventsSection({ role }: { role: string }) {
     setPupilLinkError('');
     setPupilLinkMessage('');
     setPupilMatchLoading(true);
+    // Cerca àmplia pel nom i, quan existeix, la data de naixement.
+    // Si els cognoms de la inscripció són buits, no filtrem per cognoms:
+    // així detectem fitxes existents amb cognoms també buits o encara no informats.
     let query = supabase.from('pupils')
       .select('id, first_name, last_name, birth_date, current_school, family_id')
-      .ilike('first_name', child.first_name.trim())
-      .ilike('last_name', child.last_name.trim());
+      .ilike('first_name', child.first_name.trim());
     if (child.birth_date) query = query.eq('birth_date', child.birth_date);
-    const { data, error: searchError } = await query.limit(10);
+    const { data, error: searchError } = await query.limit(50);
     if (searchError) {
       setPupilLinkError('No s’ha pogut cercar l’alumne al CRM: ' + searchError.message);
     } else {
-      setPupilMatches((data ?? []) as Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>);
+      const normalizedSurname = (child.last_name || '').trim().toLocaleLowerCase('ca');
+      const candidates = (data ?? []).filter((candidate: any) => {
+        if (!normalizedSurname) return true;
+        return (candidate.last_name || '').trim().toLocaleLowerCase('ca') === normalizedSurname;
+      }) as Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>;
+      setPupilMatches(candidates);
       if (child.linked_pupil_id) setPupilLinkMessage('Aquest alumne ja està vinculat a una fitxa del CRM. Revisa les dades abans de canviar la vinculació.');
-      else if (!(data ?? []).length) setPupilLinkMessage('No s’han trobat coincidències amb el nom, els cognoms' + (child.birth_date ? ' i la data de naixement' : '') + '. Pots crear una fitxa nova si has comprovat les dades.');
+      else if (candidates.length) setPupilLinkMessage('Hem trobat possibles coincidències pel nom' + (child.birth_date ? ' i la data de naixement' : '') + '. Revisa-les abans de crear una fitxa nova.');
+      else setPupilLinkMessage('No s’han trobat coincidències amb les dades disponibles. Pots crear una fitxa nova si has comprovat les dades.');
     }
     setPupilMatchLoading(false);
   }
