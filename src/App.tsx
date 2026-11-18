@@ -2450,12 +2450,20 @@ function EventsSection({ role }: { role: string }) {
       return;
     }
     const requested = (child.requested_course || '').trim().toLocaleLowerCase('ca');
-    const courseCode = requested.includes('2n') && requested.includes('eso') ? 'S2'
-      : requested.includes('1r') && requested.includes('eso') ? 'S1'
-      : requested.includes('3r') && requested.includes('eso') ? 'S3'
-      : requested.includes('4t') && requested.includes('eso') ? 'S4'
-      : requested.includes('i3') ? 'I3' : requested.includes('i4') ? 'I4' : requested.includes('i5') ? 'I5'
-      : requested.match(/^[sp][1-6]$/i)?.[0]?.toUpperCase() || null;
+    const courseCode = requested.includes('eso') && requested.includes('1r') ? 'S1'
+      : requested.includes('eso') && requested.includes('2n') ? 'S2'
+      : requested.includes('eso') && requested.includes('3r') ? 'S3'
+      : requested.includes('eso') && requested.includes('4t') ? 'S4'
+      : requested.includes('i3') ? 'I3'
+      : requested.includes('i4') ? 'I4'
+      : requested.includes('i5') ? 'I5'
+      : requested.includes('prim') && requested.includes('1r') ? 'P1'
+      : requested.includes('prim') && requested.includes('2n') ? 'P2'
+      : requested.includes('prim') && requested.includes('3r') ? 'P3'
+      : requested.includes('prim') && requested.includes('4t') ? 'P4'
+      : requested.includes('prim') && requested.includes('5è') ? 'P5'
+      : requested.includes('prim') && requested.includes('6è') ? 'P6'
+      : requested.match(/^[spi][1-6]$/i)?.[0]?.toUpperCase() || null;
     if (!courseCode) {
       setAdmissionErrors(current => ({ ...current, [child.id]: `No podem identificar automàticament l’oferta per al curs «${child.requested_course || 'no indicat'}».` }));
       return;
