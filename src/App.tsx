@@ -1795,21 +1795,29 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     const lookupError = interviewsRes.error || pupilsRes.error || offeringsRes.error || yearsRes.error;
     if (lookupError) { setError('No s’han pogut completar les dades del llistat: ' + lookupError.message); setRows([]); setLoading(false); return; }
 
-    const interviewMap = new Map((interviewsRes.data ?? []).map((item: any) => [item.admission_id, item]));
-    const pupilMap = new Map((pupilsRes.data ?? []).map((item: any) => [item.id, `${item.first_name} ${item.last_name}`.trim()]));
-    const offeringMap = new Map((offeringsRes.data ?? []).map((item: any) => [item.id, item.course_name]));
-    const yearMap = new Map((yearsRes.data ?? []).map((item: any) => [item.id, item.name]));
-    const mapped: GlobalInterviewRow[] = admissions.flatMap((admission: any) => {
+    const interviewMap = new Map<string, any>(
+      (interviewsRes.data ?? []).map((item: any) => [String(item.admission_id), item] as [string, any])
+    );
+    const pupilMap = new Map<string, string>(
+      (pupilsRes.data ?? []).map((item: any) => [String(item.id), `${item.first_name ?? ''} ${item.last_name ?? ''}`.trim()] as [string, string])
+    );
+    const offeringMap = new Map<string, string>(
+      (offeringsRes.data ?? []).map((item: any) => [String(item.id), String(item.course_name ?? '')] as [string, string])
+    );
+    const yearMap = new Map<string, string>(
+      (yearsRes.data ?? []).map((item: any) => [String(item.id), String(item.name ?? '')] as [string, string])
+    );
+    const mapped: GlobalInterviewRow[] = admissions.flatMap((admission: any): GlobalInterviewRow[] => {
       if (!admission.pupil_id) return [];
-      const interview: any = interviewMap.get(admission.id);
+      const interview: any = interviewMap.get(String(admission.id));
       return [{
         id: admission.id, admission_id: admission.id, interview_id: interview?.id || null,
         pupil_id: admission.pupil_id, interview_date: interview?.interview_date || null,
         interviewer: interview?.interviewer || null,
         interview_status: interview?.interview_status || 'No fet',
-        pupil_name: pupilMap.get(admission.pupil_id) || 'Alumne no trobat',
-        course_name: offeringMap.get(admission.course_offering_id) || 'Curs no especificat',
-        academic_year: yearMap.get(admission.academic_year_id) || '—',
+        pupil_name: pupilMap.get(String(admission.pupil_id)) || 'Alumne no trobat',
+        course_name: offeringMap.get(String(admission.course_offering_id)) || 'Curs no especificat',
+        academic_year: yearMap.get(String(admission.academic_year_id)) || '—',
         admission_status: admission.status || '—', place_type: admission.place_type || null,
         has_interview: Boolean(interview),
       }];
