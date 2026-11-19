@@ -2221,7 +2221,7 @@ type DashboardActivity = {
 type DashboardCourse = { id: string; course_name: string; stage: string };
 type DashboardPupil = { id: string; first_name: string; last_name: string };
 type DashboardOffer = { course_offering_id: string; places_a: number; places_b: number; places_ordinary: number };
-type DashboardMonth = { label: string; count: number };
+type DashboardCourseMetric = { id: string; name: string; preRegistrations: number; offeredPlaces: number; interviewsDone: number; preRegisteredWithInterviewDone: number; conversion: number };
 
 function DashboardSection() {
   const [years, setYears] = useState<Array<AcademicYearOption & { start_date?: string | null }>>([]);
@@ -2342,20 +2342,26 @@ function DashboardSection() {
   const maxCourseCount = Math.max(1, ...courseCounts.map(item => item.count));
   const offerMap = new Map(offers.map(item => [item.course_offering_id, item]));
   const totalPlaces = offers.reduce((sum, item) => sum + item.places_a + item.places_b + item.places_ordinary, 0);
-  const monthly: DashboardMonth[] = (() => {
-    const start = yearStart ? new Date(`${yearStart}T00:00:00`) : new Date(new Date().getFullYear(), 8, 1);
-    if (Number.isNaN(start.getTime())) return [];
-    return Array.from({ length: 12 }, (_, index) => {
-      const date = new Date(start.getFullYear(), start.getMonth() + index, 1);
-      const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
-      const count = admissions.filter(item => {
-        const created = new Date(item.created_at);
-        return created >= date && created < next;
-      }).length;
-      return { label: date.toLocaleDateString('ca-ES', { month: 'short' }), count };
-    });
-  })();
-  const maxMonthly = Math.max(1, ...monthly.map(item => item.count));
+  const courseMetrics: DashboardCourseMetric[] = courses.map(course => {
+    const courseAdmissions = admissions.filter(item => item.course_offering_id === course.id);
+    const courseInterviewDone = courseAdmissions.filter(item => interviewMap.get(item.id)?.interview_status === 'Fet');
+    const coursePreRegistrations = courseAdmissions.filter(item => Boolean(item.pre_registration_code?.trim()));
+    const preRegisteredWithInterviewDone = courseAdmissions.filter(item =>
+      Boolean(item.pre_registration_code?.trim()) && interviewMap.get(item.id)?.interview_status === 'Fet'
+    ).length;
+    const offered = offerMap.get(course.id);
+    const offeredPlaces = offered ? offered.places_a + offered.places_b + offered.places_ordinary : 0;
+    return {
+      id: course.id,
+      name: course.course_name,
+      preRegistrations: coursePreRegistrations.length,
+      offeredPlaces,
+      interviewsDone: courseInterviewDone.length,
+      preRegisteredWithInterviewDone,
+      conversion: courseInterviewDone.length ? preRegisteredWithInterviewDone / courseInterviewDone.length * 100 : 0,
+    };
+  });
+  const maxCourseMetric = Math.max(1, ...courseMetrics.map(item => Math.max(item.preRegistrations, item.offeredPlaces)));
   const recentAdmissions = admissions.slice(0, 6);
   const admissionById = new Map(admissions.map(item => [item.id, item]));
   const courseNameById = new Map(courses.map(item => [item.id, item.course_name]));
@@ -2404,15 +2410,30 @@ function DashboardSection() {
         </section>
       </div>
       <section className="card" style={{ marginTop: 16 }}>
-        <h3>Evolució mensual d’altes d’expedients</h3>
-        <p>Nombre d’expedients creats al CRM cada mes, a partir de la data de registre de Supabase.</p>
-        {monthly.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', alignItems: 'end', gap: 8, minHeight: 170, paddingTop: 12 }}>
-          {monthly.map(item => <div key={item.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'end', gap: 6, height: 150, minWidth: 0 }}>
-            <b style={{ fontSize: 12 }}>{item.count}</b>
-            <div title={`${item.label}: ${item.count} expedients`} style={{ width: '100%', maxWidth: 38, height: `${Math.max(3, item.count / maxMonthly * 105)}px`, background: 'var(--accent, #92243a)', borderRadius: '5px 5px 0 0' }} />
-            <small style={{ fontSize: 11, textTransform: 'capitalize' }}>{item.label}</small>
-          </div>)}
-        </div> : <p className="pupils-status">No es pot calcular l’evolució mensual perquè el curs no té data d’inici.</p>}
+        <h3>Preinscripcions i oferta de places per curs</h3>
+        <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', margin: '12px 0 16px' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 12, height: 12, background: '#27865A', borderRadius: 2 }} /> Preinscripcions</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 18, height: 3, background: '#D49B36' }} /> Places ofertades</span>
+        </div>
+        {courseMetrics.length ? <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(38px, 1fr))`, gap: 8, alignItems: 'end', overflowX: 'auto', padding: '8px 2px 0' }}>
+          {courseMetrics.map(item => {
+            const barHeight = item.preRegistrations / maxCourseMetric * 150;
+            const offerBottom = item.offeredPlaces / maxCourseMetric * 150;
+            return <div key={item.id} style={{ minWidth: 38, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+              <b style={{ fontSize: 12 }}>{item.preRegistrations}</b>
+              <div title={`${item.name}: ${item.preRegistrations} preinscripcions; ${item.offeredPlaces} places ofertades`} style={{ position: 'relative', width: '100%', maxWidth: 48, height: 158, display: 'flex', alignItems: 'end', justifyContent: 'center', borderBottom: '1px solid var(--border, #d9d9d9)' }}>
+                <div style={{ position: 'absolute', left: 0, right: 0, bottom: `${offerBottom}px`, height: 3, background: '#D49B36', zIndex: 2 }} />
+                <div style={{ width: '62%', height: `${Math.max(item.preRegistrations ? 3 : 0, barHeight)}px`, background: '#27865A', borderRadius: '4px 4px 0 0', zIndex: 1 }} />
+              </div>
+              <b style={{ fontSize: 11 }}>{item.name}</b>
+              <small style={{ fontSize: 10, color: 'var(--muted, #718096)', textAlign: 'center' }}>{item.offeredPlaces} places</small>
+              <small style={{ fontSize: 10, textAlign: 'center', fontWeight: 600 }}>{item.conversion.toLocaleString('ca-ES', { maximumFractionDigits: 0 })}%</small>
+              <small style={{ fontSize: 9, color: 'var(--muted, #718096)', textAlign: 'center' }}>{item.preRegisteredWithInterviewDone}/{item.interviewsDone} entrev.</small>
+            </div>;
+          })}
+        </div> : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
+        <p className="pupils-status" style={{ marginTop: 12, fontSize: 11 }}>Conversió = preinscripcions amb entrevista feta ÷ entrevistes fetes. Si no hi ha entrevistes fetes, es mostra 0%.</p>
       </section>
       <div className="columns" style={{ marginTop: 16 }}>
         <section className="card">
