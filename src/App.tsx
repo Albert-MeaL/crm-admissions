@@ -149,6 +149,7 @@ type AdmissionDetail = {
 };
 
 type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null; interview_status: 'No fet' | 'Fet' };
+type InterviewUpdate = { id: string; interview_id: string; note: string; created_at: string; created_by: string | null };
 type ActivityRecord = { id: string; admission_id: string; activity_type: string; description: string | null; activity_date: string | null; completed: boolean };
 
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
@@ -220,6 +221,10 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [interviewUpdates, setInterviewUpdates] = useState<InterviewUpdate[]>([]);
+  const [showUpdateFormFor, setShowUpdateFormFor] = useState<string | null>(null);
+  const [newInterviewNote, setNewInterviewNote] = useState('');
+  const [savingInterviewUpdate, setSavingInterviewUpdate] = useState(false);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [activitiesError, setActivitiesError] = useState('');
@@ -232,7 +237,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
   const [interviewsLoading, setInterviewsLoading] = useState(false);
   const [interviewsError, setInterviewsError] = useState('');
   const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
-  const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
   const [savingInterview, setSavingInterview] = useState(false);
   const [interviewFormError, setInterviewFormError] = useState('');
   const [interviewDate, setInterviewDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
@@ -656,21 +660,60 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
   }
 
   async function loadInterviews(admissionIds: string[]) {
-    if (!supabase || admissionIds.length === 0) { setInterviews([]); return; }
+    if (!supabase || admissionIds.length === 0) { setInterviews([]); setInterviewUpdates([]); return; }
     setInterviewsLoading(true);
     setInterviewsError('');
     const { data, error: queryError } = await supabase
       .from('interviews')
       .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
+      .eq('is_primary', true)
       .in('admission_id', admissionIds)
       .order('interview_date', { ascending: false });
     if (queryError) {
       setInterviewsError('No s’han pogut consultar les entrevistes: ' + queryError.message);
       setInterviews([]);
     } else {
-      setInterviews((data ?? []) as InterviewRecord[]);
+      const primaryRows = (data ?? []) as InterviewRecord[];
+      setInterviews(primaryRows);
+      if (primaryRows.length) {
+        const { data: updateRows, error: updateError } = await supabase
+          .from('interview_updates')
+          .select('id, interview_id, note, created_at, created_by')
+          .in('interview_id', primaryRows.map(item => item.id))
+          .order('created_at', { ascending: true });
+        if (updateError) {
+          setInterviewsError('Les entrevistes s’han carregat, però no s’ha pogut consultar l’historial: ' + updateError.message);
+          setInterviewUpdates([]);
+        } else setInterviewUpdates((updateRows ?? []) as InterviewUpdate[]);
+      } else setInterviewUpdates([]);
     }
     setInterviewsLoading(false);
+  }
+
+  async function handleCreateInterviewUpdate(event: FormEvent, interviewId: string) {
+    event.preventDefault();
+    if (!supabase || !newInterviewNote.trim()) return;
+    setSavingInterviewUpdate(true);
+    setInterviewsError('');
+    const { error: insertError } = await supabase.from('interview_updates').insert({
+      interview_id: interviewId,
+      note: newInterviewNote.trim(),
+    });
+    if (insertError) {
+      setInterviewsError('No s’ha pogut desar l’anotació de seguiment: ' + insertError.message);
+      setSavingInterviewUpdate(false);
+      return;
+    }
+    const { data, error: reloadError } = await supabase
+      .from('interview_updates')
+      .select('id, interview_id, note, created_at, created_by')
+      .eq('interview_id', interviewId)
+      .order('created_at', { ascending: true });
+    if (reloadError) setInterviewsError('L’anotació s’ha desat, però no s’ha pogut actualitzar la visualització: ' + reloadError.message);
+    else setInterviewUpdates(current => [...current.filter(item => item.interview_id !== interviewId), ...((data ?? []) as InterviewUpdate[])]);
+    setNewInterviewNote('');
+    setShowUpdateFormFor(null);
+    setSavingInterviewUpdate(false);
   }
 
   async function loadActivities(admissionIds: string[]) {
@@ -739,18 +782,8 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     return date.toISOString().slice(0, 16);
   }
 
-  function startEditingInterview(interview: InterviewRecord) {
-    setEditingInterviewId(interview.id);
-    setShowInterviewFormFor(interview.admission_id);
-    setInterviewDate(toLocalDateTimeValue(interview.interview_date));
-    setInterviewer(interview.interviewer || '');
-    setInterviewObservations(interview.observations || '');
-    setInterviewPrimary(interview.is_primary);
-    setInterviewFormError('');
-  }
 
   function resetInterviewForm() {
-    setEditingInterviewId(null);
     setInterviewDate(() => {
       const now = new Date();
       now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -775,7 +808,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
         .update({ is_primary: false })
         .eq('admission_id', admissionId)
         .eq('is_primary', true);
-      if (editingInterviewId) clearQuery = clearQuery.neq('id', editingInterviewId);
       const { error: clearError } = await clearQuery;
       if (clearError) {
         setInterviewFormError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
@@ -791,12 +823,10 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
       observations: interviewObservations.trim() || null,
     };
 
-    const result = editingInterviewId
-      ? await supabase.from('interviews').update(interviewData).eq('id', editingInterviewId).eq('admission_id', admissionId)
-      : await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
+    const result = await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
 
     if (result.error) {
-      setInterviewFormError((editingInterviewId ? 'No s’han pogut desar els canvis: ' : 'No s’ha pogut desar l’entrevista: ') + result.error.message);
+      setInterviewFormError('No s’ha pogut desar l’entrevista inicial: ' + result.error.message);
       setSavingInterview(false);
       return;
     }
@@ -848,12 +878,13 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     void loadFamilyData(pupil);
     setAdmissions([]);
     setInterviews([]);
+    setInterviewUpdates([]);
+    setShowUpdateFormFor(null);
     setActivities([]);
     setActivitiesError('');
     setShowActivityFormFor(null);
     setInterviewsError('');
     setShowInterviewFormFor(null);
-    setEditingInterviewId(null);
     setAdmissionsError('');
     if (!supabase) return;
     setAdmissionsLoading(true);
@@ -1389,27 +1420,50 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                     </form>
                     <div className="admission-form">
                       <div className="pupil-admissions-heading">
-                        <h5>Entrevistes d’aquest procés</h5>
-                        <button className="secondary" type="button" onClick={() => { resetInterviewForm(); setInterviewPrimary(!interviews.some(item => item.admission_id === admission.id && item.is_primary)); setShowInterviewFormFor(admission.id); }}>
-                          <Plus size={14} /> Afegir entrevista
-                        </button>
+                        <h5>Entrevista i historial de seguiment</h5>
+                        {interviews.some(item => item.admission_id === admission.id)
+                          ? <button className="secondary" type="button" onClick={() => { setShowUpdateFormFor(showUpdateFormFor === interviews.find(item => item.admission_id === admission.id)?.id ? null : interviews.find(item => item.admission_id === admission.id)?.id || null); setNewInterviewNote(''); }}><Plus size={14} /> Afegir anotació</button>
+                          : <button className="secondary" type="button" onClick={() => { resetInterviewForm(); setInterviewPrimary(true); setShowInterviewFormFor(admission.id); }}><Plus size={14} /> Registrar entrevista inicial</button>}
                       </div>
-                      {interviews.filter(item => item.admission_id === admission.id).length === 0
-                        ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest procés.</p>
-                        : <div className="pupil-admission-list">
-                            {interviews.filter(item => item.admission_id === admission.id).map(interview => (
-                              <div className="pupil-admission-item" key={interview.id}>
-                                <div><small>{interview.is_primary ? 'Entrevista principal' : 'Entrevista addicional'}</small><b>{interview.interview_date ? new Date(interview.interview_date).toLocaleString('ca-ES') : 'Data pendent'}</b></div>
-                                <div><small>Entrevistador/a</small><b>{interview.interviewer || 'No indicat'}</b></div>
-                                <div><small>Estat</small><b>{interview.interview_status || 'No fet'}</b></div>
-                                <div className="pupil-guardian-actions"><button className="secondary" type="button" onClick={() => startEditingInterview(interview)}>Editar entrevista</button></div>
-                                {interview.observations && <p className="interview-observations">{interview.observations}</p>}
-                              </div>
-                            ))}
-                          </div>}
+                      {interviewsLoading ? <p className="pupils-status">Carregant historial…</p> : interviews.filter(item => item.admission_id === admission.id).length === 0
+                        ? <p className="pupils-status">Encara no hi ha cap entrevista inicial registrada per a aquest procés.</p>
+                        : interviews.filter(item => item.admission_id === admission.id).map(interview => (
+                          <div className="pupil-admission-item" key={interview.id}>
+                            <div><small>Entrevista inicial</small><b>{interview.interview_date ? new Date(interview.interview_date).toLocaleString('ca-ES') : 'Data pendent'}</b></div>
+                            <div><small>Entrevistador/a</small><b>{interview.interviewer || 'No indicat'}</b></div>
+                            <div><small>Estat</small><b>{interview.interview_status || 'No fet'}</b></div>
+                            {interview.observations && <div className="interview-observations" style={{ gridColumn: '1 / -1' }}><small>Observacions inicials</small><p>{interview.observations}</p></div>}
+                            <div style={{ gridColumn: '1 / -1' }}>
+                              <h5>Historial d’anotacions</h5>
+                              {interviewUpdates.filter(update => update.interview_id === interview.id).length === 0
+                                ? <p className="pupils-status">Encara no hi ha anotacions de seguiment.</p>
+                                : <ol className="interview-update-history" style={{ paddingLeft: '22px', margin: '8px 0' }}>
+                                  {interviewUpdates.filter(update => update.interview_id === interview.id).map(update => (
+                                    <li key={update.id} style={{ marginBottom: '12px' }}>
+                                      <b>{new Date(update.created_at).toLocaleString('ca-ES')}</b>
+                                      <small style={{ display: 'block', color: 'var(--muted, #667085)' }}>{update.created_by ? 'Usuari autenticat' : 'Registre històric migrat'}</small>
+                                      <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}>{update.note}</p>
+                                    </li>
+                                  ))}
+                                </ol>}
+                            </div>
+                            {showUpdateFormFor === interview.id && (
+                              <form className="pupil-form guardian-form" style={{ gridColumn: '1 / -1' }} onSubmit={event => void handleCreateInterviewUpdate(event, interview.id)}>
+                                <label className="pupil-notes-field">Nova anotació de seguiment
+                                  <textarea rows={4} maxLength={10000} required value={newInterviewNote} onChange={event => setNewInterviewNote(event.target.value)} placeholder="Escriu l’actualització de l’entrevista…" />
+                                </label>
+                                <p className="pupils-status">La data, l’hora i l’usuari es registraran automàticament.</p>
+                                <div className="pupil-form-actions">
+                                  <button className="secondary" type="button" onClick={() => { setShowUpdateFormFor(null); setNewInterviewNote(''); }}>Cancel·lar</button>
+                                  <button className="primary" type="submit" disabled={savingInterviewUpdate || !newInterviewNote.trim()}>{savingInterviewUpdate ? 'Desant…' : 'Desar anotació'}</button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        ))}
                       {showInterviewFormFor === admission.id && (
                         <form className="pupil-form guardian-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
-                          <h5>{editingInterviewId ? 'Editar entrevista' : 'Nova entrevista'}</h5>
+                          <h5>Entrevista inicial</h5>
                           <div className="pupil-form-grid">
                             <label>Data i hora
                               <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
@@ -1417,18 +1471,14 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                             <label>Entrevistador/a
                               <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} />
                             </label>
-                            <label className="pupil-notes-field">Observacions
+                            <label className="pupil-notes-field">Observacions inicials
                               <textarea rows={4} maxLength={10000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} />
                             </label>
                           </div>
-                          <label className="guardian-primary-check">
-                            <input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} />
-                            Marcar com a entrevista principal
-                          </label>
                           {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
                           <div className="pupil-form-actions">
                             <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
-                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista'}</button>
+                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista inicial'}</button>
                           </div>
                         </form>
                       )}
@@ -1438,7 +1488,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">Cada procés d’admissió correspon a un curs sol·licitat. Dins de cada procés pots registrar una entrevista principal i entrevistes addicionals. Evita incloure-hi informació especialment sensible o innecessària.</div>
+          <div className="pupil-profile-footer">Cada procés d’admissió correspon a un curs sol·licitat. Dins de cada procés pots registrar una entrevista inicial i afegir-hi anotacions de seguiment. Evita incloure-hi informació especialment sensible o innecessària.</div>
         </section>
       )}
 
@@ -1675,9 +1725,7 @@ type GlobalInterviewRow = {
   admission_id: string;
   pupil_id: string;
   interview_date: string | null;
-  is_primary: boolean;
   interviewer: string | null;
-  observations: string | null;
   interview_status: 'No fet' | 'Fet';
   pupil_name: string;
   course_name: string;
@@ -1690,368 +1738,119 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
   const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
   const [courseFilter, setCourseFilter] = useState('Tots');
   const [placeFilter, setPlaceFilter] = useState('Tots');
-  const [typeFilter, setTypeFilter] = useState('Tots');
   const [interviewerFilter, setInterviewerFilter] = useState('Tots');
   const [searchTerm, setSearchTerm] = useState('');
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [editingInterview, setEditingInterview] = useState<GlobalInterviewRow | null>(null);
-  const [editDate, setEditDate] = useState('');
-  const [editInterviewer, setEditInterviewer] = useState('');
-  const [editObservations, setEditObservations] = useState('');
-  const [editPrimary, setEditPrimary] = useState(false);
-  const [editStatus, setEditStatus] = useState<'No fet' | 'Fet'>('No fet');
-  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => { void load(); }, []);
 
   async function load() {
-    if (!supabase) {
-      setError('No hi ha connexió amb Supabase.');
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError('');
-
+    if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
+    setLoading(true); setError('');
     const { data: interviewRows, error: interviewError } = await supabase
       .from('interviews')
-      .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
+      .select('id, admission_id, interview_date, interviewer, interview_status')
+      .eq('is_primary', true)
       .order('interview_date', { ascending: false, nullsFirst: false });
-
-    if (interviewError) {
-      setError('No s’han pogut consultar les entrevistes: ' + interviewError.message);
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    const allInterviews = interviewRows ?? [];
-    if (allInterviews.length === 0) {
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    // Mostrem totes les entrevistes registrades, no només la més recent
-    // de cada expedient.
-    const admissionIds = [...new Set(allInterviews.map(item => item.admission_id).filter(Boolean))];
-
-    const { data: admissions, error: admissionError } = await supabase
-      .from('admissions')
-      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type')
-      .in('id', admissionIds);
-
-    if (admissionError) {
-      setError('No s’han pogut consultar els expedients: ' + admissionError.message);
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
+    if (interviewError) { setError('No s’han pogut consultar les entrevistes: ' + interviewError.message); setRows([]); setLoading(false); return; }
+    const primaryRows = interviewRows ?? [];
+    if (!primaryRows.length) { setRows([]); setLoading(false); return; }
+    const admissionIds = [...new Set(primaryRows.map(item => item.admission_id).filter(Boolean))];
+    const { data: admissions, error: admissionError } = await supabase.from('admissions')
+      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type').in('id', admissionIds);
+    if (admissionError) { setError('No s’han pogut consultar els expedients: ' + admissionError.message); setRows([]); setLoading(false); return; }
     const admissionRows = admissions ?? [];
     const pupilIds = [...new Set(admissionRows.map(item => item.pupil_id).filter(Boolean))];
     const offeringIds = [...new Set(admissionRows.map(item => item.course_offering_id).filter(Boolean))];
     const yearIds = [...new Set(admissionRows.map(item => item.academic_year_id).filter(Boolean))];
-
     const [pupilsRes, offeringsRes, yearsRes] = await Promise.all([
-      pupilIds.length
-        ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds)
-        : Promise.resolve({ data: [], error: null } as any),
-      offeringIds.length
-        ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds)
-        : Promise.resolve({ data: [], error: null } as any),
-      yearIds.length
-        ? supabase.from('academic_years').select('id, name').in('id', yearIds)
-        : Promise.resolve({ data: [], error: null } as any),
+      pupilIds.length ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds) : Promise.resolve({ data: [], error: null } as any),
+      offeringIds.length ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds) : Promise.resolve({ data: [], error: null } as any),
+      yearIds.length ? supabase.from('academic_years').select('id, name').in('id', yearIds) : Promise.resolve({ data: [], error: null } as any),
     ]);
-
     const lookupError = pupilsRes.error || offeringsRes.error || yearsRes.error;
-    if (lookupError) {
-      setError('No s’han pogut completar les dades del llistat: ' + lookupError.message);
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    const pupilMap = new Map((pupilsRes.data ?? []).map((item: any) => [item.id, {
-      id: item.id,
-      name: `${item.first_name} ${item.last_name}`.trim(),
-    }]));
+    if (lookupError) { setError('No s’han pogut completar les dades del llistat: ' + lookupError.message); setRows([]); setLoading(false); return; }
+    const pupilMap = new Map((pupilsRes.data ?? []).map((item: any) => [item.id, `${item.first_name} ${item.last_name}`.trim()]));
     const offeringMap = new Map((offeringsRes.data ?? []).map((item: any) => [item.id, item.course_name]));
     const yearMap = new Map((yearsRes.data ?? []).map((item: any) => [item.id, item.name]));
     const admissionMap = new Map(admissionRows.map((item: any) => [item.id, item]));
-
-    const mappedRows: GlobalInterviewRow[] = allInterviews.flatMap((interview: any) => {
+    const mapped: GlobalInterviewRow[] = primaryRows.flatMap((interview: any) => {
       const admission: any = admissionMap.get(interview.admission_id);
       if (!admission?.pupil_id) return [];
-      const pupil: any = pupilMap.get(admission.pupil_id);
-      return [{
-        ...interview,
-        pupil_id: admission.pupil_id,
-        pupil_name: pupil?.name || 'Alumne no trobat',
+      return [{ ...interview, pupil_id: admission.pupil_id, pupil_name: pupilMap.get(admission.pupil_id) || 'Alumne no trobat',
         course_name: offeringMap.get(admission.course_offering_id) || 'Curs no especificat',
-        academic_year: yearMap.get(admission.academic_year_id) || '—',
-        admission_status: admission.status || '—',
-        place_type: admission.place_type || null,
-      }];
+        academic_year: yearMap.get(admission.academic_year_id) || '—', admission_status: admission.status || '—', place_type: admission.place_type || null }];
     });
-
-    mappedRows.sort((a, b) => {
-      const dateA = a.interview_date ? new Date(a.interview_date).getTime() : 0;
-      const dateB = b.interview_date ? new Date(b.interview_date).getTime() : 0;
-      return dateB - dateA;
-    });
-    setRows(mappedRows);
-    setLoading(false);
-  }
-
-  function toLocalInterviewValue(value: string | null) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-    return date.toISOString().slice(0, 16);
-  }
-
-  function startEditingGlobalInterview(row: GlobalInterviewRow) {
-    setEditingInterview(row);
-    setEditDate(toLocalInterviewValue(row.interview_date));
-    setEditInterviewer(row.interviewer || '');
-    setEditObservations(row.observations || '');
-    setEditPrimary(row.is_primary);
-    setEditStatus(row.interview_status || 'No fet');
-    setError('');
-  }
-
-  async function saveGlobalInterview(event: FormEvent) {
-    event.preventDefault();
-    if (!supabase || !editingInterview) return;
-    setSavingEdit(true);
-    setError('');
-
-    const previousPrimary = rows.find(row => row.admission_id === editingInterview.admission_id && row.is_primary && row.id !== editingInterview.id);
-    if (editPrimary && previousPrimary) {
-      const { error: clearError } = await supabase
-        .from('interviews')
-        .update({ is_primary: false })
-        .eq('id', previousPrimary.id);
-      if (clearError) {
-        setError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
-        setSavingEdit(false);
-        return;
-      }
-    }
-
-    const { error: updateError } = await supabase
-      .from('interviews')
-      .update({
-        interview_date: editDate ? new Date(editDate).toISOString() : null,
-        interviewer: editInterviewer.trim() || null,
-        observations: editObservations.trim() || null,
-        is_primary: editPrimary,
-        interview_status: editStatus,
-      })
-      .eq('id', editingInterview.id);
-
-    if (updateError) {
-      if (editPrimary && previousPrimary) {
-        await supabase.from('interviews').update({ is_primary: true }).eq('id', previousPrimary.id);
-      }
-      setError('No s’han pogut desar els canvis de l’entrevista: ' + updateError.message);
-      setSavingEdit(false);
-      return;
-    }
-
-    setEditingInterview(null);
-    await load();
-    setSavingEdit(false);
+    mapped.sort((a, b) => (b.interview_date ? new Date(b.interview_date).getTime() : 0) - (a.interview_date ? new Date(a.interview_date).getTime() : 0));
+    setRows(mapped); setLoading(false);
   }
 
   async function updateInterviewStatus(interviewId: string, nextStatus: 'No fet' | 'Fet') {
     if (!supabase) return;
     const previous = rows.find(row => row.id === interviewId)?.interview_status ?? 'No fet';
     setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: nextStatus } : row));
-    setError('');
-    const { error: updateError } = await supabase
-      .from('interviews')
-      .update({ interview_status: nextStatus })
-      .eq('id', interviewId);
-    if (updateError) {
-      setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: previous } : row));
-      setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message);
-    }
+    const { error: updateError } = await supabase.from('interviews').update({ interview_status: nextStatus }).eq('id', interviewId);
+    if (updateError) { setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: previous } : row)); setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message); }
   }
 
-  const courses: string[] = Array.from(new Set<string>(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
-  const interviewers: string[] = Array.from(new Set<string>(rows.map(row => (row.interviewer || '').trim()).filter(Boolean)))
-    .sort((a, b) => a.localeCompare(b, 'ca'));
+  const courses = Array.from(new Set(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const interviewers = Array.from(new Set(rows.map(row => (row.interviewer || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ca'));
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
-  const filtered = rows.filter(row => {
-    const matchesSearch = !normalizedSearch ||
-      row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) ||
-      (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch) ||
-      (row.observations || '').toLocaleLowerCase('ca').includes(normalizedSearch);
-    return matchesSearch &&
-      (courseFilter === 'Tots' || row.course_name === courseFilter) &&
-      (placeFilter === 'Tots' || row.place_type === placeFilter) &&
-      (typeFilter === 'Tots' || (typeFilter === 'Principal' ? row.is_primary : !row.is_primary)) &&
-      (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter);
-  }).sort((a, b) => {
-    // Ordenem sempre el resultat visible de més recent a més antic.
-    // Les entrevistes sense data queden al final.
-    const dateA = a.interview_date ? new Date(a.interview_date).getTime() : Number.NEGATIVE_INFINITY;
-    const dateB = b.interview_date ? new Date(b.interview_date).getTime() : Number.NEGATIVE_INFINITY;
-    const validA = Number.isFinite(dateA) ? dateA : Number.NEGATIVE_INFINITY;
-    const validB = Number.isFinite(dateB) ? dateB : Number.NEGATIVE_INFINITY;
-    return validB - validA || a.id.localeCompare(b.id);
-  });
-  const uniquePupils = new Set(filtered.map(row => row.pupil_id)).size;
+  const filtered = rows.filter(row => (!normalizedSearch || row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) || (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch)) &&
+    (courseFilter === 'Tots' || row.course_name === courseFilter) && (placeFilter === 'Tots' || row.place_type === placeFilter) &&
+    (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return <section className="global-interviews">
     <div className="pupils-toolbar">
-      <div>
-        <h3>Seguiment global d’entrevistes</h3>
-        <p>Una fila per cada entrevista registrada. Pots editar-la directament o obrir la fitxa de l’alumne.</p>
-      </div>
+      <div><h3>Seguiment global d’entrevistes</h3><p>Una fila per cada expedient amb entrevista inicial. Obre la fitxa de l’alumne per consultar l’historial i afegir anotacions.</p></div>
       <div className="interviews-filters">
-        <label className="course-filter">Cerca alumne, entrevistador o observacions
+        <label className="course-filter">Cerca alumne o entrevistador/a
           <input type="search" value={searchTerm} onChange={event => { setSearchTerm(event.target.value); setCurrentPage(1); }} placeholder="Escriu per cercar..." />
         </label>
         <label className="course-filter">Filtra per curs
-          <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}>
-            <option value="Tots">Tots els cursos</option>
-            {courses.map(course => <option key={course} value={course}>{course}</option>)}
-          </select>
+          <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els cursos</option>{courses.map(course => <option key={course} value={course}>{course}</option>)}</select>
         </label>
         <label className="course-filter">Filtra per tipus de plaça
-          <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}>
-            <option value="Tots">Tots els tipus</option>
-            <option value="A">Tipus A</option>
-            <option value="B">Tipus B</option>
-            <option value="ORDINARIA">Ordinària</option>
-          </select>
-        </label>
-        <label className="course-filter">Tipus d’entrevista
-          <select value={typeFilter} onChange={event => { setTypeFilter(event.target.value); setCurrentPage(1); }}>
-            <option value="Tots">Totes</option>
-            <option value="Principal">Principals</option>
-            <option value="Addicional">Addicionals</option>
-          </select>
+          <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els tipus</option><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select>
         </label>
         <label className="course-filter">Entrevistador/a
-          <select value={interviewerFilter} onChange={event => { setInterviewerFilter(event.target.value); setCurrentPage(1); }}>
-            <option value="Tots">Tots els entrevistadors</option>
-            {interviewers.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
+          <select value={interviewerFilter} onChange={event => { setInterviewerFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els entrevistadors</option>{interviewers.map(name => <option key={name} value={name}>{name}</option>)}</select>
         </label>
       </div>
     </div>
-
     {error && <div className="auth-error" role="alert">{error}</div>}
-    <div className="stats interview-stats">
+    <div className="stats interview-stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))' }}>
       <section className="card"><small>Entrevistes registrades</small><h2>{filtered.length}</h2></section>
       <section className="card"><small>Entrevistes I3</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'I3').length}</h2></section>
       <section className="card"><small>Entrevistes S1</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'S1').length}</h2></section>
       <section className="card"><small>Entrevistes fetes</small><h2>{filtered.filter(row => row.interview_status === 'Fet').length}</h2></section>
       <section className="card"><small>Entrevistes pendents</small><h2>{filtered.filter(row => row.interview_status !== 'Fet').length}</h2></section>
     </div>
-
-    {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? (
-      <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes als expedients, apareixeran en aquesta taula.</p></div>
-    ) : (
-      <>
-      <div className="pupils-table-wrap">
-        <table className="pupils-table global-interviews-table">
-          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th><th>Accions</th></tr></thead>
-          <tbody>{paginatedRows.map(row => (
-            <tr key={row.id}>
-              <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
-              <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
-              <td>{row.course_name}</td>
-              <td>{row.academic_year}</td>
-              <td>{row.interviewer || '—'}</td>
-              <td>{row.is_primary ? 'Principal' : 'Addicional'}</td>
-              <td><select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status || 'No fet'} onChange={event => void updateInterviewStatus(row.id, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select></td>
-              <td>{row.admission_status}</td>
-              <td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
-              <td className="interview-observations">{row.observations || '—'}</td>
-              <td><button type="button" className="secondary" onClick={() => startEditingGlobalInterview(row)}>Editar</button></td>
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-      {editingInterview && (
-        <div
-          role="presentation"
-          onClick={event => { if (event.target === event.currentTarget && !savingEdit) setEditingInterview(null); }}
-          style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(20, 24, 32, 0.58)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', overflowY: 'auto' }}
-        >
-        <form
-          className="admission-form"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="global-interview-edit-title"
-          onClick={event => event.stopPropagation()}
-          onSubmit={saveGlobalInterview}
-          style={{ width: 'min(720px, 100%)', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto', margin: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
-            <h4 id="global-interview-edit-title">Editar entrevista · {editingInterview.pupil_name}</h4>
-            <button type="button" className="secondary" aria-label="Tancar" disabled={savingEdit} onClick={() => setEditingInterview(null)}>✕</button>
-          </div>
-          <p>Expedient: {editingInterview.course_name} · {editingInterview.academic_year}</p>
-          <div className="admission-form-grid">
-            <label>Data i hora
-              <input type="datetime-local" value={editDate} onChange={event => setEditDate(event.target.value)} />
-            </label>
-            <label>Entrevistador/a
-              <input maxLength={150} value={editInterviewer} onChange={event => setEditInterviewer(event.target.value)} />
-            </label>
-            <label>Tipus d’entrevista
-              <select value={editPrimary ? 'Principal' : 'Addicional'} onChange={event => setEditPrimary(event.target.value === 'Principal')}>
-                <option value="Principal">Principal</option>
-                <option value="Addicional">Addicional</option>
-              </select>
-            </label>
-            <label>Estat de l’entrevista
-              <select value={editStatus} onChange={event => setEditStatus(event.target.value as 'No fet' | 'Fet')}>
-                <option value="No fet">No fet</option>
-                <option value="Fet">Fet</option>
-              </select>
-            </label>
-            <label className="pupil-notes-field">Observacions
-              <textarea rows={4} maxLength={10000} value={editObservations} onChange={event => setEditObservations(event.target.value)} />
-            </label>
-          </div>
-          {error && <div className="auth-error" role="alert">{error}</div>}
-          <div className="pupil-form-actions">
-            <button type="button" className="secondary" disabled={savingEdit} onClick={() => setEditingInterview(null)}>Cancel·lar</button>
-            <button type="submit" className="primary" disabled={savingEdit}>{savingEdit ? 'Desant…' : 'Desar canvis'}</button>
-          </div>
-        </form>
-        </div>
-      )}
+    {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes inicials als expedients, apareixeran en aquesta taula.</p></div> : <>
+      <div className="pupils-table-wrap"><table className="pupils-table global-interviews-table">
+        <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Accions</th></tr></thead>
+        <tbody>{paginatedRows.map(row => <tr key={row.id}>
+          <td>{row.interview_date ? new Date(row.interview_date).toLocaleDateString('ca-ES') : '—'}</td>
+          <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
+          <td>{row.course_name}</td><td>{row.academic_year}</td><td>{row.interviewer || '—'}</td>
+          <td><select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status || 'No fet'} onChange={event => void updateInterviewStatus(row.id, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select></td>
+          <td>{row.admission_status}</td><td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
+          <td><button type="button" className="secondary" onClick={() => onOpenPupil(row.pupil_id)}>Obrir fitxa</button></td>
+        </tr>)}</tbody>
+      </table></div>
       <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
-        <span className="pupils-status">Mostrant {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label className="course-filter">Registres per pàgina
-            <select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
-              <option value={10}>10</option><option value={25}>25</option><option value={50}>50</option>
-            </select>
-          </label>
-          <button type="button" className="secondary" disabled={safePage <= 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}>Anterior</button>
-          <span className="pupils-status">Pàgina {safePage} de {totalPages}</span>
-          <button type="button" className="secondary" disabled={safePage >= totalPages} onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}>Següent</button>
+        <span className="pupils-status">Mostrant {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><label className="course-filter">Registres per pàgina<select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label>
+          <button type="button" className="secondary" disabled={safePage <= 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}>Anterior</button><span className="pupils-status">Pàgina {safePage} de {totalPages}</span><button type="button" className="secondary" disabled={safePage >= totalPages} onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}>Següent</button>
         </div>
       </div>
-      </>
-    )}
+    </>}
   </section>;
 }
 
