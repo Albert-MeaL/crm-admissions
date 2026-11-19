@@ -1697,6 +1697,13 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [editingInterview, setEditingInterview] = useState<GlobalInterviewRow | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editInterviewer, setEditInterviewer] = useState('');
+  const [editObservations, setEditObservations] = useState('');
+  const [editPrimary, setEditPrimary] = useState(false);
+  const [editStatus, setEditStatus] = useState<'No fet' | 'Fet'>('No fet');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => { void load(); }, []);
 
@@ -1801,6 +1808,68 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     setLoading(false);
   }
 
+  function toLocalInterviewValue(value: string | null) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function startEditingGlobalInterview(row: GlobalInterviewRow) {
+    setEditingInterview(row);
+    setEditDate(toLocalInterviewValue(row.interview_date));
+    setEditInterviewer(row.interviewer || '');
+    setEditObservations(row.observations || '');
+    setEditPrimary(row.is_primary);
+    setEditStatus(row.interview_status || 'No fet');
+    setError('');
+  }
+
+  async function saveGlobalInterview(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !editingInterview) return;
+    setSavingEdit(true);
+    setError('');
+
+    const previousPrimary = rows.find(row => row.admission_id === editingInterview.admission_id && row.is_primary && row.id !== editingInterview.id);
+    if (editPrimary && previousPrimary) {
+      const { error: clearError } = await supabase
+        .from('interviews')
+        .update({ is_primary: false })
+        .eq('id', previousPrimary.id);
+      if (clearError) {
+        setError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
+        setSavingEdit(false);
+        return;
+      }
+    }
+
+    const { error: updateError } = await supabase
+      .from('interviews')
+      .update({
+        interview_date: editDate ? new Date(editDate).toISOString() : null,
+        interviewer: editInterviewer.trim() || null,
+        observations: editObservations.trim() || null,
+        is_primary: editPrimary,
+        interview_status: editStatus,
+      })
+      .eq('id', editingInterview.id);
+
+    if (updateError) {
+      if (editPrimary && previousPrimary) {
+        await supabase.from('interviews').update({ is_primary: true }).eq('id', previousPrimary.id);
+      }
+      setError('No s’han pogut desar els canvis de l’entrevista: ' + updateError.message);
+      setSavingEdit(false);
+      return;
+    }
+
+    setEditingInterview(null);
+    await load();
+    setSavingEdit(false);
+  }
+
   async function updateInterviewStatus(interviewId: string, nextStatus: 'No fet' | 'Fet') {
     if (!supabase) return;
     const previous = rows.find(row => row.id === interviewId)?.interview_status ?? 'No fet';
@@ -1848,7 +1917,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     <div className="pupils-toolbar">
       <div>
         <h3>Seguiment global d’entrevistes</h3>
-        <p>Una fila per cada entrevista registrada. Per modificar dades, obre l’expedient de l’alumne.</p>
+        <p>Una fila per cada entrevista registrada. Pots editar-la directament o obrir la fitxa de l’alumne.</p>
       </div>
       <div className="interviews-filters">
         <label className="course-filter">Cerca alumne, entrevistador o observacions
@@ -1898,7 +1967,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       <>
       <div className="pupils-table-wrap">
         <table className="pupils-table global-interviews-table">
-          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
+          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th><th>Accions</th></tr></thead>
           <tbody>{paginatedRows.map(row => (
             <tr key={row.id}>
               <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
@@ -1911,10 +1980,45 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
               <td>{row.admission_status}</td>
               <td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
               <td className="interview-observations">{row.observations || '—'}</td>
+              <td><button type="button" className="secondary" onClick={() => startEditingGlobalInterview(row)}>Editar</button></td>
             </tr>
           ))}</tbody>
         </table>
       </div>
+      {editingInterview && (
+        <form className="admission-form" onSubmit={saveGlobalInterview}>
+          <h4>Editar entrevista · {editingInterview.pupil_name}</h4>
+          <p>Expedient: {editingInterview.course_name} · {editingInterview.academic_year}</p>
+          <div className="admission-form-grid">
+            <label>Data i hora
+              <input type="datetime-local" value={editDate} onChange={event => setEditDate(event.target.value)} />
+            </label>
+            <label>Entrevistador/a
+              <input maxLength={150} value={editInterviewer} onChange={event => setEditInterviewer(event.target.value)} />
+            </label>
+            <label>Tipus d’entrevista
+              <select value={editPrimary ? 'Principal' : 'Addicional'} onChange={event => setEditPrimary(event.target.value === 'Principal')}>
+                <option value="Principal">Principal</option>
+                <option value="Addicional">Addicional</option>
+              </select>
+            </label>
+            <label>Estat de l’entrevista
+              <select value={editStatus} onChange={event => setEditStatus(event.target.value as 'No fet' | 'Fet')}>
+                <option value="No fet">No fet</option>
+                <option value="Fet">Fet</option>
+              </select>
+            </label>
+            <label className="pupil-notes-field">Observacions
+              <textarea rows={4} maxLength={10000} value={editObservations} onChange={event => setEditObservations(event.target.value)} />
+            </label>
+          </div>
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <div className="pupil-form-actions">
+            <button type="button" className="secondary" disabled={savingEdit} onClick={() => setEditingInterview(null)}>Cancel·lar</button>
+            <button type="submit" className="primary" disabled={savingEdit}>{savingEdit ? 'Desant…' : 'Desar canvis'}</button>
+          </div>
+        </form>
+      )}
       <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
         <span className="pupils-status">Mostrant {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
