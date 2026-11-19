@@ -1986,8 +1986,24 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
         </table>
       </div>
       {editingInterview && (
-        <form className="admission-form" onSubmit={saveGlobalInterview}>
-          <h4>Editar entrevista · {editingInterview.pupil_name}</h4>
+        <div
+          role="presentation"
+          onClick={event => { if (event.target === event.currentTarget && !savingEdit) setEditingInterview(null); }}
+          style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(20, 24, 32, 0.58)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', overflowY: 'auto' }}
+        >
+        <form
+          className="admission-form"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="global-interview-edit-title"
+          onClick={event => event.stopPropagation()}
+          onSubmit={saveGlobalInterview}
+          style={{ width: 'min(720px, 100%)', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto', margin: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
+            <h4 id="global-interview-edit-title">Editar entrevista · {editingInterview.pupil_name}</h4>
+            <button type="button" className="secondary" aria-label="Tancar" disabled={savingEdit} onClick={() => setEditingInterview(null)}>✕</button>
+          </div>
           <p>Expedient: {editingInterview.course_name} · {editingInterview.academic_year}</p>
           <div className="admission-form-grid">
             <label>Data i hora
@@ -2018,6 +2034,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
             <button type="submit" className="primary" disabled={savingEdit}>{savingEdit ? 'Desant…' : 'Desar canvis'}</button>
           </div>
         </form>
+        </div>
       )}
       <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
         <span className="pupils-status">Mostrant {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
