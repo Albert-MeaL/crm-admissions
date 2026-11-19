@@ -9,7 +9,7 @@ import type { Session } from '@supabase/supabase-js';
 
 const items = [
   ['Tauler', LayoutDashboard],
-  ['Alumnes i famílies', Users],
+  ['Entrevistes', CalendarDays],
   ['Oferta de places', GraduationCap],
   ['Preinscripció', ClipboardList],
 ] as const;
@@ -1274,18 +1274,18 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
 
           <div className="pupil-admissions">
             <div className="pupil-admissions-heading">
-              <h4>Cursos sol·licitats i expedients</h4>
+              <h4>Entrevistes i seguiment d’admissions</h4>
               <button className="primary" type="button" onClick={() => {
                 setShowAdmissionForm(value => !value);
                 setAdmissionFormError('');
                 if (!showAdmissionForm) void loadAdmissionCatalog();
               }}>
-                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nou expedient'}
+                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nova sol·licitud d’admissió'}
               </button>
             </div>
             {showAdmissionForm && (
               <form className="admission-form" onSubmit={handleCreateAdmission}>
-                <p>Nou expedient per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
+                <p>Nova sol·licitud d’admissió per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
                 {catalogLoading ? <p className="pupils-status">Carregant cursos disponibles…</p> : catalogError ? (
                   <div className="auth-error" role="alert">{catalogError}</div>
                 ) : (
@@ -1384,16 +1384,61 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                         </label>
                       </div>
                       <div className="pupil-form-actions">
-                        <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades de l’expedient'}</button>
+                        <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades del procés d’admissió'}</button>
                       </div>
                     </form>
-                    {/* L’historial d’actuacions s’ha retirat de la fitxa. Les dades existents es conserven a Supabase. */}
+                    <div className="admission-form">
+                      <div className="pupil-admissions-heading">
+                        <h5>Entrevistes d’aquest procés</h5>
+                        <button className="secondary" type="button" onClick={() => { resetInterviewForm(); setInterviewPrimary(!interviews.some(item => item.admission_id === admission.id && item.is_primary)); setShowInterviewFormFor(admission.id); }}>
+                          <Plus size={14} /> Afegir entrevista
+                        </button>
+                      </div>
+                      {interviews.filter(item => item.admission_id === admission.id).length === 0
+                        ? <p className="pupils-status">Encara no hi ha entrevistes registrades per a aquest procés.</p>
+                        : <div className="pupil-admission-list">
+                            {interviews.filter(item => item.admission_id === admission.id).map(interview => (
+                              <div className="pupil-admission-item" key={interview.id}>
+                                <div><small>{interview.is_primary ? 'Entrevista principal' : 'Entrevista addicional'}</small><b>{interview.interview_date ? new Date(interview.interview_date).toLocaleString('ca-ES') : 'Data pendent'}</b></div>
+                                <div><small>Entrevistador/a</small><b>{interview.interviewer || 'No indicat'}</b></div>
+                                <div><small>Estat</small><b>{interview.interview_status || 'No fet'}</b></div>
+                                <div className="pupil-guardian-actions"><button className="secondary" type="button" onClick={() => startEditingInterview(interview)}>Editar entrevista</button></div>
+                                {interview.observations && <p className="interview-observations">{interview.observations}</p>}
+                              </div>
+                            ))}
+                          </div>}
+                      {showInterviewFormFor === admission.id && (
+                        <form className="pupil-form guardian-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
+                          <h5>{editingInterviewId ? 'Editar entrevista' : 'Nova entrevista'}</h5>
+                          <div className="pupil-form-grid">
+                            <label>Data i hora
+                              <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
+                            </label>
+                            <label>Entrevistador/a
+                              <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} />
+                            </label>
+                            <label className="pupil-notes-field">Observacions
+                              <textarea rows={4} maxLength={10000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} />
+                            </label>
+                          </div>
+                          <label className="guardian-primary-check">
+                            <input type="checkbox" checked={interviewPrimary} onChange={event => setInterviewPrimary(event.target.checked)} />
+                            Marcar com a entrevista principal
+                          </label>
+                          {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
+                          <div className="pupil-form-actions">
+                            <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
+                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista'}</button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">La data de l’entrevista i les observacions de seguiment es mantenen en un únic apartat per expedient. Evita incloure-hi informació especialment sensible o innecessària.</div>
+          <div className="pupil-profile-footer">Cada procés d’admissió correspon a un curs sol·licitat. Dins de cada procés pots registrar una entrevista principal i entrevistes addicionals. Evita incloure-hi informació especialment sensible o innecessària.</div>
         </section>
       )}
 
@@ -2101,6 +2146,7 @@ function PlacesSection({ role }: { role: string }) {
 
 export default function App() {
   const [page, setPage] = useState('Tauler');
+  const [interviewView, setInterviewView] = useState<'interviews' | 'pupils'>('interviews');
   const [openPupilId, setOpenPupilId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [access, setAccess] = useState<AccessState>(supabaseConfigured ? 'checking' : 'unconfigured');
@@ -2202,7 +2248,15 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
         
-        {page === 'Alumnes i famílies' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <>
+        {page === 'Entrevistes' ? <>
+          <div className="filters" style={{ marginBottom: 16 }}>
+            <button className={interviewView === 'interviews' ? 'primary' : 'secondary'} type="button" onClick={() => { setInterviewView('interviews'); setOpenPupilId(null); }}>Llistat d’entrevistes</button>
+            <button className={interviewView === 'pupils' ? 'primary' : 'secondary'} type="button" onClick={() => { setInterviewView('pupils'); setOpenPupilId(null); }}>Alumnes i famílies</button>
+          </div>
+          {interviewView === 'interviews'
+            ? <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setInterviewView('pupils'); }} />
+            : <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} />}
+        </> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Entrevistes'); setInterviewView('pupils'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
           <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
           <div className="columns">
