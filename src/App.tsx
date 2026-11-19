@@ -1956,9 +1956,10 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     {error && <div className="auth-error" role="alert">{error}</div>}
     <div className="stats interview-stats">
       <section className="card"><small>Entrevistes registrades</small><h2>{filtered.length}</h2></section>
-      <section className="card"><small>Alumnes</small><h2>{uniquePupils}</h2></section>
-      <section className="card"><small>Entrevistes principals</small><h2>{filtered.filter(row => row.is_primary).length}</h2></section>
-      <section className="card"><small>Entrevistes addicionals</small><h2>{filtered.filter(row => !row.is_primary).length}</h2></section>
+      <section className="card"><small>Entrevistes I3</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'I3').length}</h2></section>
+      <section className="card"><small>Entrevistes S1</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'S1').length}</h2></section>
+      <section className="card"><small>Entrevistes fetes</small><h2>{filtered.filter(row => row.interview_status === 'Fet').length}</h2></section>
+      <section className="card"><small>Entrevistes pendents</small><h2>{filtered.filter(row => row.interview_status !== 'Fet').length}</h2></section>
     </div>
 
     {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? (
