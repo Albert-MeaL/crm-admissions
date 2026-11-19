@@ -2378,7 +2378,7 @@ function DashboardSection() {
     </div>
     {error && <div className="auth-error" role="alert">{error}</div>}
     {loading ? <p className="pupils-status">Carregant dades reals del tauler…</p> : <>
-      <div className="stats">
+      <div className="stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12, overflowX: 'auto' }}>
         {[
           ['Alumnes', pupilCount, 'Alumnes amb expedient en aquest curs'],
           ['Expedients', admissions.length, 'Expedients del curs seleccionat'],
@@ -2390,6 +2390,36 @@ function DashboardSection() {
           <small>{label}</small><h2>{value}</h2><em>{description}</em>
         </section>)}
       </div>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Preinscripcions i oferta de places per curs</h3>
+        <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', margin: '12px 0 16px' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 12, height: 12, background: '#27865A', borderRadius: 2 }} /> Preinscripcions</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 18, height: 3, background: '#D49B36' }} /> Places ofertades</span>
+        </div>
+        {courseMetrics.length ? <div style={{ overflowX: 'auto', padding: '8px 2px 0' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(42px, 1fr))`, gap: 8, alignItems: 'center', marginBottom: 8 }}>
+            {courseMetrics.map(item => <b key={item.id} style={{ minWidth: 42, textAlign: 'center', fontSize: 11, whiteSpace: 'nowrap' }}>{item.name}</b>)}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(42px, 1fr))`, gap: 8, alignItems: 'end' }}>
+            {courseMetrics.map(item => {
+              const barHeight = item.preRegistrations / maxCourseMetric * 190;
+              const offerBottom = item.offeredPlaces / maxCourseMetric * 190;
+              return <div key={item.id} style={{ minWidth: 42, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+                <b style={{ fontSize: 12 }}>{item.preRegistrations}</b>
+                <div title={`${item.name}: ${item.preRegistrations} preinscripcions; ${item.offeredPlaces} places ofertades`} style={{ position: 'relative', width: '100%', maxWidth: 48, height: 198, display: 'flex', alignItems: 'end', justifyContent: 'center', borderBottom: '1px solid var(--border, #d9d9d9)' }}>
+                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: `${offerBottom}px`, height: 3, background: '#D49B36', zIndex: 2 }} />
+                  <div style={{ width: '62%', height: `${Math.max(item.preRegistrations ? 3 : 0, barHeight)}px`, background: '#27865A', borderRadius: '4px 4px 0 0', zIndex: 1 }} />
+                </div>
+                <small style={{ fontSize: 10, color: 'var(--muted, #718096)', textAlign: 'center', whiteSpace: 'nowrap' }}>{item.offeredPlaces} places</small>
+                <b style={{ fontSize: 12, textAlign: 'center' }}>{item.conversion.toLocaleString('ca-ES', { maximumFractionDigits: 0 })}%</b>
+                <small style={{ fontSize: 9, color: 'var(--muted, #718096)', textAlign: 'center', whiteSpace: 'nowrap' }}>{item.preRegisteredWithInterviewDone}/{item.interviewsDone} entrev.</small>
+              </div>;
+            })}
+          </div>
+        </div> : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
+        <p className="pupils-status" style={{ marginTop: 12, fontSize: 11 }}>Conversió = preinscripcions amb entrevista feta ÷ entrevistes fetes. Si no hi ha entrevistes fetes, es mostra 0%.</p>
+      </section>
       <div className="columns">
         <section className="card">
           <h3>Expedients per curs</h3>
@@ -2409,32 +2439,6 @@ function DashboardSection() {
           <div className="stage"><span>Places totals</span><div /><b>{totalPlaces}</b></div>
         </section>
       </div>
-      <section className="card" style={{ marginTop: 16 }}>
-        <h3>Preinscripcions i oferta de places per curs</h3>
-        <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', margin: '12px 0 16px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 12, height: 12, background: '#27865A', borderRadius: 2 }} /> Preinscripcions</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 18, height: 3, background: '#D49B36' }} /> Places ofertades</span>
-        </div>
-        {courseMetrics.length ? <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(38px, 1fr))`, gap: 8, alignItems: 'end', overflowX: 'auto', padding: '8px 2px 0' }}>
-          {courseMetrics.map(item => {
-            const barHeight = item.preRegistrations / maxCourseMetric * 150;
-            const offerBottom = item.offeredPlaces / maxCourseMetric * 150;
-            return <div key={item.id} style={{ minWidth: 38, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-              <b style={{ fontSize: 12 }}>{item.preRegistrations}</b>
-              <div title={`${item.name}: ${item.preRegistrations} preinscripcions; ${item.offeredPlaces} places ofertades`} style={{ position: 'relative', width: '100%', maxWidth: 48, height: 158, display: 'flex', alignItems: 'end', justifyContent: 'center', borderBottom: '1px solid var(--border, #d9d9d9)' }}>
-                <div style={{ position: 'absolute', left: 0, right: 0, bottom: `${offerBottom}px`, height: 3, background: '#D49B36', zIndex: 2 }} />
-                <div style={{ width: '62%', height: `${Math.max(item.preRegistrations ? 3 : 0, barHeight)}px`, background: '#27865A', borderRadius: '4px 4px 0 0', zIndex: 1 }} />
-              </div>
-              <b style={{ fontSize: 11 }}>{item.name}</b>
-              <small style={{ fontSize: 10, color: 'var(--muted, #718096)', textAlign: 'center' }}>{item.offeredPlaces} places</small>
-              <small style={{ fontSize: 10, textAlign: 'center', fontWeight: 600 }}>{item.conversion.toLocaleString('ca-ES', { maximumFractionDigits: 0 })}%</small>
-              <small style={{ fontSize: 9, color: 'var(--muted, #718096)', textAlign: 'center' }}>{item.preRegisteredWithInterviewDone}/{item.interviewsDone} entrev.</small>
-            </div>;
-          })}
-        </div> : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
-        <p className="pupils-status" style={{ marginTop: 12, fontSize: 11 }}>Conversió = preinscripcions amb entrevista feta ÷ entrevistes fetes. Si no hi ha entrevistes fetes, es mostra 0%.</p>
-      </section>
       <div className="columns" style={{ marginTop: 16 }}>
         <section className="card">
           <h3>Expedients recents</h3>
