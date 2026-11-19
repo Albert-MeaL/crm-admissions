@@ -141,8 +141,6 @@ type AdmissionDetail = {
   pre_registration_code: string | null;
   source_channels: string[];
   source_other: string | null;
-  interview_date: string | null;
-  interview_observations: string | null;
   academic_year_name: string;
   course_name: string;
   stage: string;
@@ -774,14 +772,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     setActivities(current => current.map(item => item.id === activity.id ? { ...item, completed: !item.completed } : item));
   }
 
-  function toLocalDateTimeValue(value: string | null) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-    return date.toISOString().slice(0, 16);
-  }
-
 
   function resetInterviewForm() {
     setInterviewDate(() => {
@@ -859,8 +849,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
       pre_registration_code: admission.pre_registration_code?.trim() || null,
       source_channels: admission.source_channels || [],
       source_other: admission.source_channels?.includes('Altres') ? (admission.source_other?.trim() || null) : null,
-      interview_date: admission.interview_date || null,
-      interview_observations: admission.interview_observations?.trim() || null,
     };
     const { error: updateError } = await supabase.from('admissions').update(payload).eq('id', admission.id);
     if (updateError) {
@@ -890,7 +878,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
     setAdmissionsLoading(true);
     const { data: admissionRows, error: admissionError } = await supabase
       .from('admissions')
-      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type, score, pre_registration_code, source_channels, source_other, interview_date, interview_observations')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type, score, pre_registration_code, source_channels, source_other')
       .eq('pupil_id', pupil.id)
       .order('created_at', { ascending: false });
 
@@ -1407,12 +1395,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: strin
                         {admission.source_channels?.includes('Altres') && <label>Especifica com ens heu conegut
                           <input maxLength={250} value={admission.source_other || ''} onChange={event => updateAdmissionDraft(admission.id, { source_other: event.target.value })} />
                         </label>}
-                        <label>Data de l’entrevista
-                          <input type="datetime-local" value={toLocalDateTimeValue(admission.interview_date)} onChange={event => updateAdmissionDraft(admission.id, { interview_date: event.target.value ? new Date(event.target.value).toISOString() : null })} />
-                        </label>
-                        <label className="interview-observations">Observacions i seguiment de l’entrevista
-                          <textarea rows={4} maxLength={10000} value={admission.interview_observations || ''} onChange={event => updateAdmissionDraft(admission.id, { interview_observations: event.target.value })} placeholder="Anota aquí les observacions i actualitzacions del seguiment…" />
-                        </label>
                       </div>
                       <div className="pupil-form-actions">
                         <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades del procés d’admissió'}</button>
