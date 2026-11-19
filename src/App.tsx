@@ -11,6 +11,7 @@ const items = [
   ['Tauler', LayoutDashboard],
   ['Entrevistes', CalendarDays],
   ['Oferta de places', GraduationCap],
+  ['Esdeveniments', CalendarDays],
   ['Preinscripció', ClipboardList],
 ] as const;
 
@@ -141,13 +142,14 @@ type AdmissionDetail = {
   pre_registration_code: string | null;
   source_channels: string[];
   source_other: string | null;
+  interview_date: string | null;
+  interview_observations: string | null;
   academic_year_name: string;
   course_name: string;
   stage: string;
 };
 
 type InterviewRecord = { id: string; admission_id: string; interview_date: string | null; is_primary: boolean; interviewer: string | null; observations: string | null; interview_status: 'No fet' | 'Fet' };
-type InterviewUpdate = { id: string; interview_id: string; note: string; created_at: string; created_by: string | null };
 type ActivityRecord = { id: string; admission_id: string; activity_type: string; description: string | null; activity_date: string | null; completed: boolean };
 
 type AcademicYearOption = { id: string; name: string; is_active: boolean };
@@ -178,7 +180,7 @@ const admissionStatuses = [
   'Sense resposta',
 ];
 
-function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilId: string | null; onOpenPupilHandled: () => void; onExit?: () => void }) {
+function PupilsSection({ openPupilId, onOpenPupilHandled }: { openPupilId: string | null; onOpenPupilHandled: () => void }) {
   const [pupils, setPupils] = useState<Pupil[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -219,10 +221,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
 
   const [admissions, setAdmissions] = useState<AdmissionDetail[]>([]);
   const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
-  const [interviewUpdates, setInterviewUpdates] = useState<InterviewUpdate[]>([]);
-  const [showUpdateFormFor, setShowUpdateFormFor] = useState<string | null>(null);
-  const [newInterviewNote, setNewInterviewNote] = useState('');
-  const [savingInterviewUpdate, setSavingInterviewUpdate] = useState(false);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [activitiesError, setActivitiesError] = useState('');
@@ -235,6 +233,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
   const [interviewsLoading, setInterviewsLoading] = useState(false);
   const [interviewsError, setInterviewsError] = useState('');
   const [showInterviewFormFor, setShowInterviewFormFor] = useState<string | null>(null);
+  const [editingInterviewId, setEditingInterviewId] = useState<string | null>(null);
   const [savingInterview, setSavingInterview] = useState(false);
   const [interviewFormError, setInterviewFormError] = useState('');
   const [interviewDate, setInterviewDate] = useState(() => { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16); });
@@ -658,60 +657,21 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
   }
 
   async function loadInterviews(admissionIds: string[]) {
-    if (!supabase || admissionIds.length === 0) { setInterviews([]); setInterviewUpdates([]); return; }
+    if (!supabase || admissionIds.length === 0) { setInterviews([]); return; }
     setInterviewsLoading(true);
     setInterviewsError('');
     const { data, error: queryError } = await supabase
       .from('interviews')
       .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
-      .eq('is_primary', true)
       .in('admission_id', admissionIds)
       .order('interview_date', { ascending: false });
     if (queryError) {
       setInterviewsError('No s’han pogut consultar les entrevistes: ' + queryError.message);
       setInterviews([]);
     } else {
-      const primaryRows = (data ?? []) as InterviewRecord[];
-      setInterviews(primaryRows);
-      if (primaryRows.length) {
-        const { data: updateRows, error: updateError } = await supabase
-          .from('interview_updates')
-          .select('id, interview_id, note, created_at, created_by')
-          .in('interview_id', primaryRows.map(item => item.id))
-          .order('created_at', { ascending: true });
-        if (updateError) {
-          setInterviewsError('Les entrevistes s’han carregat, però no s’ha pogut consultar l’historial: ' + updateError.message);
-          setInterviewUpdates([]);
-        } else setInterviewUpdates((updateRows ?? []) as InterviewUpdate[]);
-      } else setInterviewUpdates([]);
+      setInterviews((data ?? []) as InterviewRecord[]);
     }
     setInterviewsLoading(false);
-  }
-
-  async function handleCreateInterviewUpdate(event: FormEvent, interviewId: string) {
-    event.preventDefault();
-    if (!supabase || !newInterviewNote.trim()) return;
-    setSavingInterviewUpdate(true);
-    setInterviewsError('');
-    const { error: insertError } = await supabase.from('interview_updates').insert({
-      interview_id: interviewId,
-      note: newInterviewNote.trim(),
-    });
-    if (insertError) {
-      setInterviewsError('No s’ha pogut desar l’anotació de seguiment: ' + insertError.message);
-      setSavingInterviewUpdate(false);
-      return;
-    }
-    const { data, error: reloadError } = await supabase
-      .from('interview_updates')
-      .select('id, interview_id, note, created_at, created_by')
-      .eq('interview_id', interviewId)
-      .order('created_at', { ascending: true });
-    if (reloadError) setInterviewsError('L’anotació s’ha desat, però no s’ha pogut actualitzar la visualització: ' + reloadError.message);
-    else setInterviewUpdates(current => [...current.filter(item => item.interview_id !== interviewId), ...((data ?? []) as InterviewUpdate[])]);
-    setNewInterviewNote('');
-    setShowUpdateFormFor(null);
-    setSavingInterviewUpdate(false);
   }
 
   async function loadActivities(admissionIds: string[]) {
@@ -772,8 +732,26 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
     setActivities(current => current.map(item => item.id === activity.id ? { ...item, completed: !item.completed } : item));
   }
 
+  function toLocalDateTimeValue(value: string | null) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    return date.toISOString().slice(0, 16);
+  }
+
+  function startEditingInterview(interview: InterviewRecord) {
+    setEditingInterviewId(interview.id);
+    setShowInterviewFormFor(interview.admission_id);
+    setInterviewDate(toLocalDateTimeValue(interview.interview_date));
+    setInterviewer(interview.interviewer || '');
+    setInterviewObservations(interview.observations || '');
+    setInterviewPrimary(interview.is_primary);
+    setInterviewFormError('');
+  }
 
   function resetInterviewForm() {
+    setEditingInterviewId(null);
     setInterviewDate(() => {
       const now = new Date();
       now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -798,6 +776,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
         .update({ is_primary: false })
         .eq('admission_id', admissionId)
         .eq('is_primary', true);
+      if (editingInterviewId) clearQuery = clearQuery.neq('id', editingInterviewId);
       const { error: clearError } = await clearQuery;
       if (clearError) {
         setInterviewFormError('No s’ha pogut actualitzar l’entrevista principal: ' + clearError.message);
@@ -813,10 +792,12 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
       observations: interviewObservations.trim() || null,
     };
 
-    const result = await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
+    const result = editingInterviewId
+      ? await supabase.from('interviews').update(interviewData).eq('id', editingInterviewId).eq('admission_id', admissionId)
+      : await supabase.from('interviews').insert({ ...interviewData, admission_id: admissionId });
 
     if (result.error) {
-      setInterviewFormError('No s’ha pogut desar l’entrevista inicial: ' + result.error.message);
+      setInterviewFormError((editingInterviewId ? 'No s’han pogut desar els canvis: ' : 'No s’ha pogut desar l’entrevista: ') + result.error.message);
       setSavingInterview(false);
       return;
     }
@@ -849,6 +830,8 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
       pre_registration_code: admission.pre_registration_code?.trim() || null,
       source_channels: admission.source_channels || [],
       source_other: admission.source_channels?.includes('Altres') ? (admission.source_other?.trim() || null) : null,
+      interview_date: admission.interview_date || null,
+      interview_observations: admission.interview_observations?.trim() || null,
     };
     const { error: updateError } = await supabase.from('admissions').update(payload).eq('id', admission.id);
     if (updateError) {
@@ -866,19 +849,18 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
     void loadFamilyData(pupil);
     setAdmissions([]);
     setInterviews([]);
-    setInterviewUpdates([]);
-    setShowUpdateFormFor(null);
     setActivities([]);
     setActivitiesError('');
     setShowActivityFormFor(null);
     setInterviewsError('');
     setShowInterviewFormFor(null);
+    setEditingInterviewId(null);
     setAdmissionsError('');
     if (!supabase) return;
     setAdmissionsLoading(true);
     const { data: admissionRows, error: admissionError } = await supabase
       .from('admissions')
-      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type, score, pre_registration_code, source_channels, source_other')
+      .select('id, academic_year_id, course_offering_id, status, first_choice, second_choice, place_type, score, pre_registration_code, source_channels, source_other, interview_date, interview_observations')
       .eq('pupil_id', pupil.id)
       .order('created_at', { ascending: false });
 
@@ -1093,7 +1075,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
               <h3>{selectedPupil.first_name} {selectedPupil.last_name}</h3>
               <p>Informació bàsica i expedients d’admissió</p>
             </div>
-            <button className="secondary" type="button" onClick={() => { setSelectedPupil(null); onExit?.(); }}>Tornar al llistat d’entrevistes</button>
+            <button className="secondary" type="button" onClick={() => setSelectedPupil(null)}>Tancar fitxa</button>
           </div>
           <div className="pupil-profile-grid">
             <div><small>Nom</small><b>{selectedPupil.first_name}</b></div>
@@ -1293,18 +1275,18 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
 
           <div className="pupil-admissions">
             <div className="pupil-admissions-heading">
-              <h4>Entrevistes i seguiment d’admissions</h4>
+              <h4>Cursos sol·licitats i expedients</h4>
               <button className="primary" type="button" onClick={() => {
                 setShowAdmissionForm(value => !value);
                 setAdmissionFormError('');
                 if (!showAdmissionForm) void loadAdmissionCatalog();
               }}>
-                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nova sol·licitud d’admissió'}
+                <Plus size={15} /> {showAdmissionForm ? 'Tancar formulari' : 'Nou expedient'}
               </button>
             </div>
             {showAdmissionForm && (
               <form className="admission-form" onSubmit={handleCreateAdmission}>
-                <p>Nova sol·licitud d’admissió per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
+                <p>Nou expedient per a <b>{selectedPupil.first_name} {selectedPupil.last_name}</b></p>
                 {catalogLoading ? <p className="pupils-status">Carregant cursos disponibles…</p> : catalogError ? (
                   <div className="auth-error" role="alert">{catalogError}</div>
                 ) : (
@@ -1395,82 +1377,24 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
                         {admission.source_channels?.includes('Altres') && <label>Especifica com ens heu conegut
                           <input maxLength={250} value={admission.source_other || ''} onChange={event => updateAdmissionDraft(admission.id, { source_other: event.target.value })} />
                         </label>}
+                        <label>Data de l’entrevista
+                          <input type="datetime-local" value={toLocalDateTimeValue(admission.interview_date)} onChange={event => updateAdmissionDraft(admission.id, { interview_date: event.target.value ? new Date(event.target.value).toISOString() : null })} />
+                        </label>
+                        <label className="interview-observations">Observacions i seguiment de l’entrevista
+                          <textarea rows={4} maxLength={10000} value={admission.interview_observations || ''} onChange={event => updateAdmissionDraft(admission.id, { interview_observations: event.target.value })} placeholder="Anota aquí les observacions i actualitzacions del seguiment…" />
+                        </label>
                       </div>
                       <div className="pupil-form-actions">
-                        <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades del procés d’admissió'}</button>
+                        <button className="primary" type="submit" disabled={savingAdmission}>{savingAdmission ? 'Desant…' : 'Desar dades de l’expedient'}</button>
                       </div>
                     </form>
-                    <div className="admission-form">
-                      <div className="pupil-admissions-heading">
-                        <h5>Entrevista i historial de seguiment</h5>
-                        {interviews.some(item => item.admission_id === admission.id)
-                          ? <button className="secondary" type="button" onClick={() => { setShowUpdateFormFor(showUpdateFormFor === interviews.find(item => item.admission_id === admission.id)?.id ? null : interviews.find(item => item.admission_id === admission.id)?.id || null); setNewInterviewNote(''); }}><Plus size={14} /> Afegir anotació</button>
-                          : <button className="secondary" type="button" onClick={() => { resetInterviewForm(); setInterviewPrimary(true); setShowInterviewFormFor(admission.id); }}><Plus size={14} /> Registrar entrevista inicial</button>}
-                      </div>
-                      {interviewsLoading ? <p className="pupils-status">Carregant historial…</p> : interviews.filter(item => item.admission_id === admission.id).length === 0
-                        ? <p className="pupils-status">Encara no hi ha cap entrevista inicial registrada per a aquest procés.</p>
-                        : interviews.filter(item => item.admission_id === admission.id).map(interview => (
-                          <div className="pupil-admission-item" key={interview.id}>
-                            <div><small>Entrevista inicial</small><b>{interview.interview_date ? new Date(interview.interview_date).toLocaleString('ca-ES') : 'Data pendent'}</b></div>
-                            <div><small>Entrevistador/a</small><b>{interview.interviewer || 'No indicat'}</b></div>
-                            <div><small>Estat</small><b>{interview.interview_status || 'No fet'}</b></div>
-                            {interview.observations && <div className="interview-observations" style={{ gridColumn: '1 / -1' }}><small>Observacions inicials</small><p>{interview.observations}</p></div>}
-                            <div style={{ gridColumn: '1 / -1' }}>
-                              <h5>Historial d’anotacions</h5>
-                              {interviewUpdates.filter(update => update.interview_id === interview.id).length === 0
-                                ? <p className="pupils-status">Encara no hi ha anotacions de seguiment.</p>
-                                : <ol className="interview-update-history" style={{ paddingLeft: '22px', margin: '8px 0' }}>
-                                  {interviewUpdates.filter(update => update.interview_id === interview.id).map(update => (
-                                    <li key={update.id} style={{ marginBottom: '12px' }}>
-                                      <b>{new Date(update.created_at).toLocaleString('ca-ES')}</b>
-                                      <small style={{ display: 'block', color: 'var(--muted, #667085)' }}>{update.created_by ? 'Usuari autenticat' : 'Registre històric migrat'}</small>
-                                      <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}>{update.note}</p>
-                                    </li>
-                                  ))}
-                                </ol>}
-                            </div>
-                            {showUpdateFormFor === interview.id && (
-                              <form className="pupil-form guardian-form" style={{ gridColumn: '1 / -1' }} onSubmit={event => void handleCreateInterviewUpdate(event, interview.id)}>
-                                <label className="pupil-notes-field">Nova anotació de seguiment
-                                  <textarea rows={4} maxLength={10000} required value={newInterviewNote} onChange={event => setNewInterviewNote(event.target.value)} placeholder="Escriu l’actualització de l’entrevista…" />
-                                </label>
-                                <p className="pupils-status">La data, l’hora i l’usuari es registraran automàticament.</p>
-                                <div className="pupil-form-actions">
-                                  <button className="secondary" type="button" onClick={() => { setShowUpdateFormFor(null); setNewInterviewNote(''); }}>Cancel·lar</button>
-                                  <button className="primary" type="submit" disabled={savingInterviewUpdate || !newInterviewNote.trim()}>{savingInterviewUpdate ? 'Desant…' : 'Desar anotació'}</button>
-                                </div>
-                              </form>
-                            )}
-                          </div>
-                        ))}
-                      {showInterviewFormFor === admission.id && (
-                        <form className="pupil-form guardian-form" onSubmit={event => void handleCreateInterview(event, admission.id)}>
-                          <h5>Entrevista inicial</h5>
-                          <div className="pupil-form-grid">
-                            <label>Data i hora
-                              <input type="datetime-local" value={interviewDate} onChange={event => setInterviewDate(event.target.value)} />
-                            </label>
-                            <label>Entrevistador/a
-                              <input maxLength={150} value={interviewer} onChange={event => setInterviewer(event.target.value)} />
-                            </label>
-                            <label className="pupil-notes-field">Observacions inicials
-                              <textarea rows={4} maxLength={10000} value={interviewObservations} onChange={event => setInterviewObservations(event.target.value)} />
-                            </label>
-                          </div>
-                          {interviewFormError && <div className="auth-error" role="alert">{interviewFormError}</div>}
-                          <div className="pupil-form-actions">
-                            <button className="secondary" type="button" onClick={resetInterviewForm}>Cancel·lar</button>
-                            <button className="primary" type="submit" disabled={savingInterview}>{savingInterview ? 'Desant…' : 'Desar entrevista inicial'}</button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
+                    {/* L’historial d’actuacions s’ha retirat de la fitxa. Les dades existents es conserven a Supabase. */}
                   </div>
                 ))}
               </div>
             }
           </div>
-          <div className="pupil-profile-footer">Cada procés d’admissió correspon a un curs sol·licitat. Dins de cada procés pots registrar una entrevista inicial i afegir-hi anotacions de seguiment. Evita incloure-hi informació especialment sensible o innecessària.</div>
+          <div className="pupil-profile-footer">La data de l’entrevista i les observacions de seguiment es mantenen en un únic apartat per expedient. Evita incloure-hi informació especialment sensible o innecessària.</div>
         </section>
       )}
 
@@ -1705,279 +1629,263 @@ type PlacePupil = { id: string; first_name: string; last_name: string; birth_dat
 type GlobalInterviewRow = {
   id: string;
   admission_id: string;
-  interview_id: string | null;
   pupil_id: string;
   interview_date: string | null;
+  is_primary: boolean;
   interviewer: string | null;
+  observations: string | null;
   interview_status: 'No fet' | 'Fet';
   pupil_name: string;
   course_name: string;
   academic_year: string;
   admission_status: string;
   place_type: string | null;
-  has_interview: boolean;
 };
 
 function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => void }) {
   const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
   const [courseFilter, setCourseFilter] = useState('Tots');
   const [placeFilter, setPlaceFilter] = useState('Tots');
+  const [typeFilter, setTypeFilter] = useState('Tots');
   const [interviewerFilter, setInterviewerFilter] = useState('Tots');
   const [searchTerm, setSearchTerm] = useState('');
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [savingNew, setSavingNew] = useState(false);
-  const [newFormError, setNewFormError] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [currentSchool, setCurrentSchool] = useState('');
-  const [academicYears, setAcademicYears] = useState<AcademicYearOption[]>([]);
-  const [courseOfferings, setCourseOfferings] = useState<CourseOfferingOption[]>([]);
-  const [academicYearId, setAcademicYearId] = useState('');
-  const [courseOfferingId, setCourseOfferingId] = useState('');
-  const [placeType, setPlaceType] = useState('ORDINARIA');
-  const [admissionStatus, setAdmissionStatus] = useState('Nou contacte');
 
-  useEffect(() => { void load(); void loadNewAdmissionCatalog(); }, []);
-
-  async function loadNewAdmissionCatalog() {
-    if (!supabase) return;
-    const { data, error: yearError } = await supabase
-      .from('academic_years').select('id, name, is_active')
-      .order('start_date', { ascending: false });
-    if (yearError) { setNewFormError('No s’han pogut carregar els cursos acadèmics: ' + yearError.message); return; }
-    const years = (data ?? []) as AcademicYearOption[];
-    setAcademicYears(years);
-    const active = years.find(year => year.is_active) || years[0];
-    if (active) setAcademicYearId(active.id);
-  }
-
-  useEffect(() => {
-    async function loadOfferings() {
-      if (!supabase || !academicYearId) { setCourseOfferings([]); setCourseOfferingId(''); return; }
-      const { data, error: offeringError } = await supabase
-        .from('course_offerings').select('id, academic_year_id, course_name, stage')
-        .eq('academic_year_id', academicYearId).order('course_name', { ascending: true });
-      if (offeringError) { setNewFormError('No s’han pogut carregar els cursos sol·licitables: ' + offeringError.message); return; }
-      const offerings = (data ?? []) as CourseOfferingOption[];
-      setCourseOfferings(offerings);
-      setCourseOfferingId(current => offerings.some(item => item.id === current) ? current : (offerings[0]?.id || ''));
-    }
-    void loadOfferings();
-  }, [academicYearId]);
+  useEffect(() => { void load(); }, []);
 
   async function load() {
-    if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
-    setLoading(true); setError('');
-    const { data: admissionRows, error: admissionError } = await supabase
-      .from('admissions')
-      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type')
-      .order('created_at', { ascending: false });
-    if (admissionError) { setError('No s’han pogut consultar els expedients: ' + admissionError.message); setRows([]); setLoading(false); return; }
-    const admissions = admissionRows ?? [];
-    if (!admissions.length) { setRows([]); setLoading(false); return; }
-
-    const admissionIds = admissions.map(item => item.id);
-    const pupilIds = [...new Set(admissions.map(item => item.pupil_id).filter(Boolean))];
-    const offeringIds = [...new Set(admissions.map(item => item.course_offering_id).filter(Boolean))];
-    const yearIds = [...new Set(admissions.map(item => item.academic_year_id).filter(Boolean))];
-    const [interviewsRes, pupilsRes, offeringsRes, yearsRes] = await Promise.all([
-      supabase.from('interviews').select('id, admission_id, interview_date, interviewer, interview_status')
-        .in('admission_id', admissionIds).eq('is_primary', true),
-      pupilIds.length ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds) : Promise.resolve({ data: [], error: null } as any),
-      offeringIds.length ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds) : Promise.resolve({ data: [], error: null } as any),
-      yearIds.length ? supabase.from('academic_years').select('id, name').in('id', yearIds) : Promise.resolve({ data: [], error: null } as any),
-    ]);
-    const lookupError = interviewsRes.error || pupilsRes.error || offeringsRes.error || yearsRes.error;
-    if (lookupError) { setError('No s’han pogut completar les dades del llistat: ' + lookupError.message); setRows([]); setLoading(false); return; }
-
-    const interviewMap = new Map<string, any>(
-      (interviewsRes.data ?? []).map((item: any) => [String(item.admission_id), item] as [string, any])
-    );
-    const pupilMap = new Map<string, string>(
-      (pupilsRes.data ?? []).map((item: any) => [String(item.id), `${item.first_name ?? ''} ${item.last_name ?? ''}`.trim()] as [string, string])
-    );
-    const offeringMap = new Map<string, string>(
-      (offeringsRes.data ?? []).map((item: any) => [String(item.id), String(item.course_name ?? '')] as [string, string])
-    );
-    const yearMap = new Map<string, string>(
-      (yearsRes.data ?? []).map((item: any) => [String(item.id), String(item.name ?? '')] as [string, string])
-    );
-    const mapped: GlobalInterviewRow[] = admissions.flatMap((admission: any): GlobalInterviewRow[] => {
-      if (!admission.pupil_id) return [];
-      const interview: any = interviewMap.get(String(admission.id));
-      return [{
-        id: admission.id, admission_id: admission.id, interview_id: interview?.id || null,
-        pupil_id: admission.pupil_id, interview_date: interview?.interview_date || null,
-        interviewer: interview?.interviewer || null,
-        interview_status: interview?.interview_status || 'No fet',
-        pupil_name: pupilMap.get(String(admission.pupil_id)) || 'Alumne no trobat',
-        course_name: offeringMap.get(String(admission.course_offering_id)) || 'Curs no especificat',
-        academic_year: yearMap.get(String(admission.academic_year_id)) || '—',
-        admission_status: admission.status || '—', place_type: admission.place_type || null,
-        has_interview: Boolean(interview),
-      }];
-    });
-    mapped.sort((a, b) => (b.interview_date ? new Date(b.interview_date).getTime() : 0) - (a.interview_date ? new Date(a.interview_date).getTime() : 0));
-    setRows(mapped); setLoading(false);
-  }
-
-  async function handleCreateNewAdmission(event: FormEvent) {
-    event.preventDefault();
-    if (!supabase) return;
-    if (!academicYearId || !courseOfferingId) { setNewFormError('Selecciona el curs acadèmic i el curs sol·licitat.'); return; }
-    setSavingNew(true); setNewFormError('');
-    const { data: pupil, error: pupilError } = await supabase.from('pupils').insert({
-      first_name: firstName.trim(), last_name: lastName.trim(),
-      birth_date: birthDate || null, current_school: currentSchool.trim() || null,
-    }).select('id').single();
-    if (pupilError || !pupil) {
-      setNewFormError('No s’ha pogut crear l’alumne: ' + (pupilError?.message || 'No s’ha retornat l’identificador.'));
-      setSavingNew(false); return;
-    }
-    const { error: admissionError } = await supabase.from('admissions').insert({
-      pupil_id: pupil.id, academic_year_id: academicYearId,
-      course_offering_id: courseOfferingId, status: admissionStatus,
-      place_type: placeType, first_contact_date: new Date().toISOString().slice(0, 10),
-    });
-    if (admissionError) {
-      await supabase.from('pupils').delete().eq('id', pupil.id);
-      const message = admissionError.message.toLowerCase();
-      setNewFormError(message.includes('duplicate') || message.includes('unique')
-        ? 'Aquest alumne ja té un expedient per al curs acadèmic seleccionat.'
-        : 'No s’ha pogut crear l’expedient: ' + admissionError.message);
-      setSavingNew(false); return;
-    }
-    setFirstName(''); setLastName(''); setBirthDate(''); setCurrentSchool('');
-    setShowNewForm(false); setSavingNew(false); setCurrentPage(1);
-    await load();
-  }
-
-  async function updateInterviewStatus(row: GlobalInterviewRow, nextStatus: 'No fet' | 'Fet') {
-    if (!supabase) return;
-    if (!row.interview_id) {
-      setError('Encara no hi ha una entrevista inicial registrada. Obre la fitxa de l’alumne per crear-la.');
+    if (!supabase) {
+      setError('No hi ha connexió amb Supabase.');
+      setLoading(false);
       return;
     }
-    const previous = row.interview_status;
-    setRows(current => current.map(item => item.id === row.id ? { ...item, interview_status: nextStatus } : item));
-    const { error: updateError } = await supabase.from('interviews').update({ interview_status: nextStatus }).eq('id', row.interview_id);
-    if (updateError) { setRows(current => current.map(item => item.id === row.id ? { ...item, interview_status: previous } : item)); setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message); }
+    setLoading(true);
+    setError('');
+
+    const { data: interviewRows, error: interviewError } = await supabase
+      .from('interviews')
+      .select('id, admission_id, interview_date, is_primary, interviewer, observations, interview_status')
+      .order('interview_date', { ascending: false, nullsFirst: false });
+
+    if (interviewError) {
+      setError('No s’han pogut consultar les entrevistes: ' + interviewError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const allInterviews = interviewRows ?? [];
+    if (allInterviews.length === 0) {
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    // Mostrem totes les entrevistes registrades, no només la més recent
+    // de cada expedient.
+    const admissionIds = [...new Set(allInterviews.map(item => item.admission_id).filter(Boolean))];
+
+    const { data: admissions, error: admissionError } = await supabase
+      .from('admissions')
+      .select('id, pupil_id, course_offering_id, academic_year_id, status, place_type')
+      .in('id', admissionIds);
+
+    if (admissionError) {
+      setError('No s’han pogut consultar els expedients: ' + admissionError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const admissionRows = admissions ?? [];
+    const pupilIds = [...new Set(admissionRows.map(item => item.pupil_id).filter(Boolean))];
+    const offeringIds = [...new Set(admissionRows.map(item => item.course_offering_id).filter(Boolean))];
+    const yearIds = [...new Set(admissionRows.map(item => item.academic_year_id).filter(Boolean))];
+
+    const [pupilsRes, offeringsRes, yearsRes] = await Promise.all([
+      pupilIds.length
+        ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds)
+        : Promise.resolve({ data: [], error: null } as any),
+      offeringIds.length
+        ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds)
+        : Promise.resolve({ data: [], error: null } as any),
+      yearIds.length
+        ? supabase.from('academic_years').select('id, name').in('id', yearIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+
+    const lookupError = pupilsRes.error || offeringsRes.error || yearsRes.error;
+    if (lookupError) {
+      setError('No s’han pogut completar les dades del llistat: ' + lookupError.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const pupilMap = new Map((pupilsRes.data ?? []).map((item: any) => [item.id, {
+      id: item.id,
+      name: `${item.first_name} ${item.last_name}`.trim(),
+    }]));
+    const offeringMap = new Map((offeringsRes.data ?? []).map((item: any) => [item.id, item.course_name]));
+    const yearMap = new Map((yearsRes.data ?? []).map((item: any) => [item.id, item.name]));
+    const admissionMap = new Map(admissionRows.map((item: any) => [item.id, item]));
+
+    const mappedRows: GlobalInterviewRow[] = allInterviews.flatMap((interview: any) => {
+      const admission: any = admissionMap.get(interview.admission_id);
+      if (!admission?.pupil_id) return [];
+      const pupil: any = pupilMap.get(admission.pupil_id);
+      return [{
+        ...interview,
+        pupil_id: admission.pupil_id,
+        pupil_name: pupil?.name || 'Alumne no trobat',
+        course_name: offeringMap.get(admission.course_offering_id) || 'Curs no especificat',
+        academic_year: yearMap.get(admission.academic_year_id) || '—',
+        admission_status: admission.status || '—',
+        place_type: admission.place_type || null,
+      }];
+    });
+
+    mappedRows.sort((a, b) => {
+      const dateA = a.interview_date ? new Date(a.interview_date).getTime() : 0;
+      const dateB = b.interview_date ? new Date(b.interview_date).getTime() : 0;
+      return dateB - dateA;
+    });
+    setRows(mappedRows);
+    setLoading(false);
   }
 
-  const courses = Array.from(new Set(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
-  const interviewers = Array.from(new Set(rows.map(row => (row.interviewer || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ca'));
+  async function updateInterviewStatus(interviewId: string, nextStatus: 'No fet' | 'Fet') {
+    if (!supabase) return;
+    const previous = rows.find(row => row.id === interviewId)?.interview_status ?? 'No fet';
+    setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: nextStatus } : row));
+    setError('');
+    const { error: updateError } = await supabase
+      .from('interviews')
+      .update({ interview_status: nextStatus })
+      .eq('id', interviewId);
+    if (updateError) {
+      setRows(current => current.map(row => row.id === interviewId ? { ...row, interview_status: previous } : row));
+      setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message);
+    }
+  }
+
+  const courses: string[] = Array.from(new Set<string>(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const interviewers: string[] = Array.from(new Set<string>(rows.map(row => (row.interviewer || '').trim()).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, 'ca'));
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
-  const filtered = rows.filter(row => (!normalizedSearch || row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) || (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch)) &&
-    (courseFilter === 'Tots' || row.course_name === courseFilter) && (placeFilter === 'Tots' || row.place_type === placeFilter) &&
-    (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter));
+  const filtered = rows.filter(row => {
+    const matchesSearch = !normalizedSearch ||
+      row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) ||
+      (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch) ||
+      (row.observations || '').toLocaleLowerCase('ca').includes(normalizedSearch);
+    return matchesSearch &&
+      (courseFilter === 'Tots' || row.course_name === courseFilter) &&
+      (placeFilter === 'Tots' || row.place_type === placeFilter) &&
+      (typeFilter === 'Tots' || (typeFilter === 'Principal' ? row.is_primary : !row.is_primary)) &&
+      (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter);
+  }).sort((a, b) => {
+    // Ordenem sempre el resultat visible de més recent a més antic.
+    // Les entrevistes sense data queden al final.
+    const dateA = a.interview_date ? new Date(a.interview_date).getTime() : Number.NEGATIVE_INFINITY;
+    const dateB = b.interview_date ? new Date(b.interview_date).getTime() : Number.NEGATIVE_INFINITY;
+    const validA = Number.isFinite(dateA) ? dateA : Number.NEGATIVE_INFINITY;
+    const validB = Number.isFinite(dateB) ? dateB : Number.NEGATIVE_INFINITY;
+    return validB - validA || a.id.localeCompare(b.id);
+  });
+  const uniquePupils = new Set(filtered.map(row => row.pupil_id)).size;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
-  const interviewRegistered = filtered.filter(row => row.has_interview);
-  const pendingCount = filtered.filter(row => !row.has_interview || row.interview_status !== 'Fet').length;
 
   return <section className="global-interviews">
     <div className="pupils-toolbar">
-      <div><h3>Seguiment global d’expedients i entrevistes</h3><p>Una fila per cada expedient d’admissió. Obre la fitxa de l’alumne per consultar les dades familiars i l’historial de seguiment.</p></div>
-      <div className="pupils-actions">
-        <div className="interviews-filters">
-          <label className="course-filter">Cerca alumne o entrevistador/a
-            <input type="search" value={searchTerm} onChange={event => { setSearchTerm(event.target.value); setCurrentPage(1); }} placeholder="Escriu per cercar..." />
-          </label>
-          <label className="course-filter">Filtra per curs
-            <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els cursos</option>{courses.map(course => <option key={course} value={course}>{course}</option>)}</select>
-          </label>
-          <label className="course-filter">Filtra per tipus de plaça
-            <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els tipus</option><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select>
-          </label>
-          <label className="course-filter">Entrevistador/a
-            <select value={interviewerFilter} onChange={event => { setInterviewerFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els entrevistadors</option>{interviewers.map(name => <option key={name} value={name}>{name}</option>)}</select>
-          </label>
-        </div>
-        <button className="primary" type="button" onClick={() => { setShowNewForm(value => !value); setNewFormError(''); }}>
-          <Plus size={16} /> {showNewForm ? 'Tancar formulari' : 'Nova entrevista'}
-        </button>
+      <div>
+        <h3>Seguiment global d’entrevistes</h3>
+        <p>Una fila per cada entrevista registrada. Per modificar dades, obre l’expedient de l’alumne.</p>
       </div>
-    </div>
-    {showNewForm && <form className="pupil-form" onSubmit={handleCreateNewAdmission}>
-      <h3>Nova entrevista · Alta d’alumne i expedient</h3>
-      <p>En aquesta operació es crearà l’alumne i el seu primer expedient d’admissió. La família i els contactes es podran completar després des de la fitxa.</p>
-      <div className="pupil-form-grid">
-        <label>Nom *
-          <input required maxLength={100} value={firstName} onChange={event => setFirstName(event.target.value)} />
+      <div className="interviews-filters">
+        <label className="course-filter">Cerca alumne, entrevistador o observacions
+          <input type="search" value={searchTerm} onChange={event => { setSearchTerm(event.target.value); setCurrentPage(1); }} placeholder="Escriu per cercar..." />
         </label>
-        <label>Cognoms *
-          <input required maxLength={150} value={lastName} onChange={event => setLastName(event.target.value)} />
-        </label>
-        <label>Data de naixement
-          <input type="date" value={birthDate} onChange={event => setBirthDate(event.target.value)} />
-        </label>
-        <label>Escola actual
-          <input maxLength={200} value={currentSchool} onChange={event => setCurrentSchool(event.target.value)} />
-        </label>
-        <label>Curs acadèmic *
-          <select required value={academicYearId} onChange={event => setAcademicYearId(event.target.value)}>
-            <option value="">Selecciona l’any acadèmic</option>
-            {academicYears.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}
+        <label className="course-filter">Filtra per curs
+          <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Tots els cursos</option>
+            {courses.map(course => <option key={course} value={course}>{course}</option>)}
           </select>
         </label>
-        <label>Curs sol·licitat *
-          <select required value={courseOfferingId} onChange={event => setCourseOfferingId(event.target.value)}>
-            <option value="">Selecciona el curs</option>
-            {courseOfferings.map(course => <option key={course.id} value={course.id}>{course.course_name}</option>)}
+        <label className="course-filter">Filtra per tipus de plaça
+          <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Tots els tipus</option>
+            <option value="A">Tipus A</option>
+            <option value="B">Tipus B</option>
+            <option value="ORDINARIA">Ordinària</option>
           </select>
         </label>
-        <label>Tipus de plaça *
-          <select required value={placeType} onChange={event => setPlaceType(event.target.value)}>
-            <option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option>
+        <label className="course-filter">Tipus d’entrevista
+          <select value={typeFilter} onChange={event => { setTypeFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Totes</option>
+            <option value="Principal">Principals</option>
+            <option value="Addicional">Addicionals</option>
           </select>
         </label>
-        <label>Estat inicial de l’expedient *
-          <select required value={admissionStatus} onChange={event => setAdmissionStatus(event.target.value)}>
-            {admissionStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+        <label className="course-filter">Entrevistador/a
+          <select value={interviewerFilter} onChange={event => { setInterviewerFilter(event.target.value); setCurrentPage(1); }}>
+            <option value="Tots">Tots els entrevistadors</option>
+            {interviewers.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
       </div>
-      {newFormError && <div className="auth-error" role="alert">{newFormError}</div>}
-      <div className="pupil-form-actions">
-        <button className="secondary" type="button" onClick={() => { setShowNewForm(false); setNewFormError(''); }}>Cancel·lar</button>
-        <button className="primary" type="submit" disabled={savingNew || !academicYearId || !courseOfferingId}>{savingNew ? 'Desant…' : 'Crear alumne i expedient'}</button>
-      </div>
-    </form>}
+    </div>
+
     {error && <div className="auth-error" role="alert">{error}</div>}
-    <div className="stats interview-stats" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-      <section className="card"><small>Expedients registrats</small><h2>{filtered.length}</h2></section>
-      <section className="card"><small>Expedients I3</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'I3').length}</h2></section>
-      <section className="card"><small>Expedients S1</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'S1').length}</h2></section>
-      <section className="card"><small>Entrevistes fetes</small><h2>{interviewRegistered.filter(row => row.interview_status === 'Fet').length}</h2></section>
-      <section className="card"><small>Entrevistes pendents</small><h2>{pendingCount}</h2></section>
+    <div className="stats interview-stats">
+      <section className="card"><small>Entrevistes registrades</small><h2>{filtered.length}</h2></section>
+      <section className="card"><small>Alumnes</small><h2>{uniquePupils}</h2></section>
+      <section className="card"><small>Entrevistes principals</small><h2>{filtered.filter(row => row.is_primary).length}</h2></section>
+      <section className="card"><small>Entrevistes addicionals</small><h2>{filtered.filter(row => !row.is_primary).length}</h2></section>
     </div>
-    {loading ? <p className="pupils-status">Carregant expedients…</p> : filtered.length === 0 ? <div className="pupils-empty"><b>No hi ha expedients per mostrar</b><p>Utilitza «Nova entrevista» per donar d’alta un alumne i el seu primer expedient.</p></div> : <>
-      <div className="pupils-table-wrap"><table className="pupils-table global-interviews-table">
-        <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Accions</th></tr></thead>
-        <tbody>{paginatedRows.map(row => <tr key={row.id}>
-          <td>{row.interview_date ? new Date(row.interview_date).toLocaleDateString('ca-ES') : 'Pendent de programar'}</td>
-          <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
-          <td>{row.course_name}</td><td>{row.academic_year}</td><td>{row.interviewer || '—'}</td>
-          <td>{row.has_interview
-            ? <select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status} onChange={event => void updateInterviewStatus(row, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select>
-            : <span className="pupils-status">Sense entrevista inicial</span>}</td>
-          <td>{row.admission_status}</td><td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
-          <td><button type="button" className="secondary" onClick={() => onOpenPupil(row.pupil_id)}>Obrir fitxa</button></td>
-        </tr>)}</tbody>
-      </table></div>
+
+    {loading ? <p className="pupils-status">Carregant entrevistes…</p> : filtered.length === 0 ? (
+      <div className="pupils-empty"><b>No hi ha entrevistes per mostrar</b><p>Quan es registrin entrevistes als expedients, apareixeran en aquesta taula.</p></div>
+    ) : (
+      <>
+      <div className="pupils-table-wrap">
+        <table className="pupils-table global-interviews-table">
+          <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Tipus</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Observacions</th></tr></thead>
+          <tbody>{paginatedRows.map(row => (
+            <tr key={row.id}>
+              <td>{row.interview_date ? new Date(row.interview_date).toLocaleString('ca-ES') : '—'}</td>
+              <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
+              <td>{row.course_name}</td>
+              <td>{row.academic_year}</td>
+              <td>{row.interviewer || '—'}</td>
+              <td>{row.is_primary ? 'Principal' : 'Addicional'}</td>
+              <td><select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status || 'No fet'} onChange={event => void updateInterviewStatus(row.id, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select></td>
+              <td>{row.admission_status}</td>
+              <td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
+              <td className="interview-observations">{row.observations || '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
       <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
-        <span className="pupils-status">Mostrant {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} expedients</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><label className="course-filter">Registres per pàgina<select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label>
-          <button type="button" className="secondary" disabled={safePage <= 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}>Anterior</button><span className="pupils-status">Pàgina {safePage} de {totalPages}</span><button type="button" className="secondary" disabled={safePage >= totalPages} onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}>Següent</button>
+        <span className="pupils-status">Mostrant {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} de {filtered.length} entrevistes</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <label className="course-filter">Registres per pàgina
+            <select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
+              <option value={10}>10</option><option value={25}>25</option><option value={50}>50</option>
+            </select>
+          </label>
+          <button type="button" className="secondary" disabled={safePage <= 1} onClick={() => setCurrentPage(page => Math.max(1, page - 1))}>Anterior</button>
+          <span className="pupils-status">Pàgina {safePage} de {totalPages}</span>
+          <button type="button" className="secondary" disabled={safePage >= totalPages} onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}>Següent</button>
         </div>
       </div>
-    </>}
+      </>
+    )}
   </section>;
 }
 
@@ -2189,292 +2097,677 @@ function PlacesSection({ role }: { role: string }) {
 
 
 
-
-
-
-
-type DashboardAdmission = {
+type EventRegistrationRecord = {
   id: string;
-  pupil_id: string;
-  course_offering_id: string | null;
-  status: string;
-  place_type: string | null;
-  pre_registration_code: string | null;
-  pre_registration_date: string | null;
-  enrollment_date: string | null;
-  created_at: string;
+  event_id: string;
+  submitted_at: string;
+  registration_status: 'pending' | 'reviewed' | string;
+  guardian_first_name: string | null;
+  guardian_last_name: string | null;
+  guardian_email: string | null;
+  guardian_phone: string | null;
+  address: string | null;
+  postal_code: string | null;
+  city: string | null;
+  notes: string | null;
+  linked_family_id: string | null;
 };
-type DashboardInterview = {
+type EventRegistrationPupil = {
   id: string;
-  admission_id: string;
-  interview_date: string | null;
-  interview_status: 'No fet' | 'Fet';
+  registration_id: string;
+  first_name: string;
+  last_name: string;
+  birth_date: string | null;
+  current_school: string | null;
+  requested_course: string | null;
+  linked_pupil_id: string | null;
 };
-type DashboardActivity = {
+type EventRegistrationCounts = { registrations: number; pupils: number; pending: number; reviewed: number };
+
+type OpenDayRecord = {
   id: string;
-  admission_id: string;
-  activity_type: string;
+  academic_year_id: string;
+  event_name: string;
+  event_date: string;
+  end_time: string | null;
   description: string | null;
-  activity_date: string | null;
-  completed: boolean;
+  event_type: string | null;
+  registration_form_url: string | null;
+  event_status: string;
 };
-type DashboardCourse = { id: string; course_name: string; stage: string };
-type DashboardPupil = { id: string; first_name: string; last_name: string };
-type DashboardOffer = { course_offering_id: string; places_a: number; places_b: number; places_ordinary: number };
-type DashboardCourseMetric = { id: string; name: string; preRegistrations: number; offeredPlaces: number; interviewsDone: number; preRegisteredWithInterviewDone: number; conversion: number };
 
-function DashboardSection() {
-  const [years, setYears] = useState<Array<AcademicYearOption & { start_date?: string | null }>>([]);
-  const [yearId, setYearId] = useState('');
-  const [yearStart, setYearStart] = useState('');
-  const [admissions, setAdmissions] = useState<DashboardAdmission[]>([]);
-  const [interviews, setInterviews] = useState<DashboardInterview[]>([]);
-  const [activities, setActivities] = useState<DashboardActivity[]>([]);
-  const [courses, setCourses] = useState<DashboardCourse[]>([]);
-  const [pupils, setPupils] = useState<DashboardPupil[]>([]);
-  const [offers, setOffers] = useState<DashboardOffer[]>([]);
+function EventsSection({ role }: { role: string }) {
+  const [events, setEvents] = useState<OpenDayRecord[]>([]);
+  const [registrationCounts, setRegistrationCounts] = useState<Record<string, EventRegistrationCounts>>({});
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [registrations, setRegistrations] = useState<EventRegistrationRecord[]>([]);
+  const [registrationPupils, setRegistrationPupils] = useState<EventRegistrationPupil[]>([]);
+  const [registrationsLoading, setRegistrationsLoading] = useState(false);
+  const [registrationsError, setRegistrationsError] = useState('');
+  const [updatingRegistrationId, setUpdatingRegistrationId] = useState<string | null>(null);
+  const [familyLinkRegistrationId, setFamilyLinkRegistrationId] = useState<string | null>(null);
+  const [familyMatches, setFamilyMatches] = useState<Array<{ id: string; family_name: string; guardian_names: string[] }>>([]);
+  const [familyMatchLoading, setFamilyMatchLoading] = useState(false);
+  const [familyLinkSaving, setFamilyLinkSaving] = useState(false);
+  const [familyLinkError, setFamilyLinkError] = useState('');
+  const [familyLinkMessage, setFamilyLinkMessage] = useState('');
+  const [newFamilyName, setNewFamilyName] = useState('');
+  const [pupilLinkId, setPupilLinkId] = useState<string | null>(null);
+  const [pupilMatches, setPupilMatches] = useState<Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>>([]);
+  const [pupilMatchLoading, setPupilMatchLoading] = useState(false);
+  const [pupilLinkSaving, setPupilLinkSaving] = useState(false);
+  const [pupilLinkError, setPupilLinkError] = useState('');
+  const [pupilLinkMessage, setPupilLinkMessage] = useState('');
+  const [admissionCreatingId, setAdmissionCreatingId] = useState<string | null>(null);
+  const [admissionMessages, setAdmissionMessages] = useState<Record<string, string>>({});
+  const [admissionErrors, setAdmissionErrors] = useState<Record<string, string>>({});
+  const [years, setYears] = useState<AcademicYearOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [yearId, setYearId] = useState('');
+  const [eventName, setEventName] = useState('');
+  const [eventType, setEventType] = useState('Portes obertes');
+  const [eventDate, setEventDate] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [description, setDescription] = useState('');
+  const [formUrl, setFormUrl] = useState('');
+  const [eventStatus, setEventStatus] = useState('planned');
 
-  useEffect(() => {
-    async function loadYears() {
-      if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
-      const { data, error: queryError } = await supabase.from('academic_years')
-        .select('id, name, is_active, start_date')
-        .order('start_date', { ascending: false });
-      if (queryError) { setError('No s’han pogut carregar els cursos acadèmics: ' + queryError.message); setLoading(false); return; }
-      const options = (data ?? []) as Array<AcademicYearOption & { start_date?: string | null }>;
-      setYears(options);
-      const active = options.find(item => item.is_active) || options[0];
-      if (active) {
-        setYearId(active.id);
-        setYearStart(active.start_date || '');
-      } else {
-        setError('No hi ha cap curs acadèmic registrat a Supabase.');
-        setLoading(false);
-      }
-    }
-    void loadYears();
-  }, []);
+  const isAdmin = role === 'admin';
 
-  useEffect(() => {
-    async function loadDashboard() {
-      if (!supabase || !yearId) return;
-      setLoading(true); setError('');
-      const [
-        { data: admissionRows, error: admissionError },
-        { data: courseRows, error: courseError },
-        { data: offerRows, error: offerError },
-      ] = await Promise.all([
-        supabase.from('admissions')
-          .select('id, pupil_id, course_offering_id, status, place_type, pre_registration_code, pre_registration_date, enrollment_date, created_at')
-          .eq('academic_year_id', yearId)
-          .order('created_at', { ascending: false }),
-        supabase.from('course_offerings')
-          .select('id, course_name, stage')
-          .eq('academic_year_id', yearId)
-          .order('course_name', { ascending: true }),
-        supabase.from('course_place_offers')
-          .select('course_offering_id, places_a, places_b, places_ordinary')
-          .eq('academic_year_id', yearId),
-      ]);
-      if (admissionError || courseError || offerError) {
-        setError('No s’han pogut carregar les dades del tauler: ' + (admissionError?.message || courseError?.message || offerError?.message));
-        setLoading(false); return;
-      }
-      const admissionData = (admissionRows ?? []) as DashboardAdmission[];
-      const admissionIds = admissionData.map(item => item.id);
-      let interviewData: DashboardInterview[] = [];
-      let activityData: DashboardActivity[] = [];
-      if (admissionIds.length) {
-        const [{ data: interviewRows, error: interviewError }, { data: activityRows, error: activityError }] = await Promise.all([
-          supabase.from('interviews').select('id, admission_id, interview_date, interview_status')
-            .eq('is_primary', true).in('admission_id', admissionIds),
-          supabase.from('activities').select('id, admission_id, activity_type, description, activity_date, completed')
-            .eq('completed', false).in('admission_id', admissionIds)
-            .order('activity_date', { ascending: true, nullsFirst: false }).limit(6),
-        ]);
-        if (interviewError || activityError) {
-          setError('No s’han pogut carregar les entrevistes o actuacions: ' + (interviewError?.message || activityError?.message));
-          setLoading(false); return;
-        }
-        interviewData = (interviewRows ?? []) as DashboardInterview[];
-        activityData = (activityRows ?? []) as DashboardActivity[];
-      }
-      let pupilData: DashboardPupil[] = [];
-      const pupilIds = [...new Set(admissionData.map(item => item.pupil_id).filter(Boolean))];
-      if (pupilIds.length) {
-        const { data: pupilRows, error: pupilError } = await supabase.from('pupils')
-          .select('id, first_name, last_name').in('id', pupilIds);
-        if (pupilError) { setError('No s’han pogut carregar els noms dels alumnes: ' + pupilError.message); setLoading(false); return; }
-        pupilData = (pupilRows ?? []) as DashboardPupil[];
-      }
-      setPupils(pupilData);
-      setAdmissions(admissionData);
-      setInterviews(interviewData);
-      setActivities(activityData);
-      setCourses((courseRows ?? []) as DashboardCourse[]);
-      setOffers((offerRows ?? []) as DashboardOffer[]);
+  async function loadEvents() {
+    if (!supabase) {
+      setError('No hi ha connexió amb Supabase.');
       setLoading(false);
+      return;
     }
-    void loadDashboard();
-  }, [yearId]);
+    setLoading(true);
+    setError('');
+    const [{ data: yearRows, error: yearError }, { data: eventRows, error: eventError }] = await Promise.all([
+      supabase.from('academic_years').select('id, name, is_active').order('start_date', { ascending: false }),
+      supabase.from('open_days')
+        .select('id, academic_year_id, event_name, event_date, end_time, description, event_type, registration_form_url, event_status')
+        .order('event_date', { ascending: false })
+    ]);
+    if (yearError || eventError) {
+      setError('No s’han pogut carregar els esdeveniments: ' + (yearError?.message || eventError?.message));
+      setLoading(false);
+      return;
+    }
+    const yearOptions = (yearRows ?? []) as AcademicYearOption[];
+    const eventOptions = (eventRows ?? []) as OpenDayRecord[];
+    setYears(yearOptions);
+    const activeYear = yearOptions.find(year => year.is_active) || yearOptions[0];
+    if (!yearId && activeYear) setYearId(activeYear.id);
+    setEvents(eventOptions);
 
-  useEffect(() => {
-    const selected = years.find(item => item.id === yearId);
-    if (selected) setYearStart(selected.start_date || '');
-  }, [yearId, years]);
+    const { data: registrationRows, error: registrationError } = await supabase
+      .from('event_registrations')
+      .select('id, event_id, registration_status')
+      .in('event_id', eventOptions.map(item => item.id));
+    if (registrationError) {
+      setError('Els esdeveniments s’han carregat, però no s’han pogut consultar els recomptes d’inscripcions: ' + registrationError.message);
+      setRegistrationCounts({});
+    } else {
+      const counts: Record<string, EventRegistrationCounts> = {};
+      eventOptions.forEach(item => { counts[item.id] = { registrations: 0, pupils: 0, pending: 0, reviewed: 0 }; });
+      (registrationRows ?? []).forEach((row: any) => {
+        const count = counts[row.event_id];
+        if (!count) return;
+        count.registrations += 1;
+        if (row.registration_status === 'pending') count.pending += 1;
+        if (row.registration_status === 'reviewed') count.reviewed += 1;
+      });
+      const registrationIds = (registrationRows ?? []).map((row: any) => row.id);
+      if (registrationIds.length) {
+        const { data: pupilRows, error: pupilCountError } = await supabase
+          .from('event_registration_pupils').select('id, registration_id').in('registration_id', registrationIds);
+        if (pupilCountError) {
+          setError('S’han carregat les inscripcions, però no s’ha pogut completar el recompte d’alumnes: ' + pupilCountError.message);
+        } else {
+          const registrationEvent = new Map((registrationRows ?? []).map((row: any) => [row.id, row.event_id]));
+          (pupilRows ?? []).forEach((row: any) => {
+            const eventId = registrationEvent.get(row.registration_id) as string | undefined;
+            if (eventId && counts[eventId]) counts[eventId].pupils += 1;
+          });
+        }
+      }
+      setRegistrationCounts(counts);
+    }
+    setLoading(false);
+  }
 
-  const interviewMap = new Map(interviews.map(item => [item.admission_id, item]));
-  const pupilCount = new Set(admissions.map(item => item.pupil_id).filter(Boolean)).size;
-  const interviewsDone = admissions.filter(item => interviewMap.get(item.id)?.interview_status === 'Fet').length;
-  const interviewsPending = admissions.filter(item => {
-    const interview = interviewMap.get(item.id);
-    return !interview || interview.interview_status !== 'Fet';
-  }).length;
-  const preRegistrations = admissions.filter(item => Boolean(item.pre_registration_code?.trim())).length;
-  const enrolled = admissions.filter(item => item.status === 'Matrícula formalitzada' || Boolean(item.enrollment_date)).length;
-  const pendingActivities = activities.filter(item => !item.completed);
-  const courseCounts = courses.map(course => ({
-    ...course,
-    count: admissions.filter(item => item.course_offering_id === course.id).length,
-  }));
-  const maxCourseCount = Math.max(1, ...courseCounts.map(item => item.count));
-  const offerMap = new Map(offers.map(item => [item.course_offering_id, item]));
-  const totalPlaces = offers.reduce((sum, item) => sum + item.places_a + item.places_b + item.places_ordinary, 0);
-  const courseMetrics: DashboardCourseMetric[] = courses.map(course => {
-    const courseAdmissions = admissions.filter(item => item.course_offering_id === course.id);
-    const courseInterviewDone = courseAdmissions.filter(item => interviewMap.get(item.id)?.interview_status === 'Fet');
-    const coursePreRegistrations = courseAdmissions.filter(item => Boolean(item.pre_registration_code?.trim()));
-    const preRegisteredWithInterviewDone = courseAdmissions.filter(item =>
-      Boolean(item.pre_registration_code?.trim()) && interviewMap.get(item.id)?.interview_status === 'Fet'
-    ).length;
-    const offered = offerMap.get(course.id);
-    const offeredPlaces = offered ? offered.places_a + offered.places_b + offered.places_ordinary : 0;
-    return {
-      id: course.id,
-      name: course.course_name,
-      preRegistrations: coursePreRegistrations.length,
-      offeredPlaces,
-      interviewsDone: courseInterviewDone.length,
-      preRegisteredWithInterviewDone,
-      conversion: courseInterviewDone.length ? preRegisteredWithInterviewDone / courseInterviewDone.length * 100 : 0,
+  async function openEventRegistrations(eventId: string) {
+    if (!supabase) return;
+    if (selectedEventId === eventId) {
+      setSelectedEventId(null);
+      setRegistrations([]);
+      setRegistrationPupils([]);
+      setRegistrationsError('');
+      return;
+    }
+    setSelectedEventId(eventId);
+    setRegistrationsLoading(true);
+    setRegistrationsError('');
+    setRegistrations([]);
+    setRegistrationPupils([]);
+    const { data: rows, error: queryError } = await supabase
+      .from('event_registrations')
+      .select('id, event_id, submitted_at, registration_status, guardian_first_name, guardian_last_name, guardian_email, guardian_phone, address, postal_code, city, notes, linked_family_id')
+      .eq('event_id', eventId)
+      .order('submitted_at', { ascending: false });
+    if (queryError) {
+      setRegistrationsError('No s’han pogut carregar les inscripcions: ' + queryError.message);
+      setRegistrationsLoading(false);
+      return;
+    }
+    const registrationRows = (rows ?? []) as EventRegistrationRecord[];
+    setRegistrations(registrationRows);
+    if (registrationRows.length) {
+      const { data: pupilRows, error: pupilError } = await supabase
+        .from('event_registration_pupils')
+        .select('id, registration_id, first_name, last_name, birth_date, current_school, requested_course, linked_pupil_id')
+        .in('registration_id', registrationRows.map(row => row.id))
+        .order('created_at', { ascending: true });
+      if (pupilError) setRegistrationsError('Les inscripcions s’han carregat, però no els alumnes: ' + pupilError.message);
+      else setRegistrationPupils((pupilRows ?? []) as EventRegistrationPupil[]);
+    }
+    setRegistrationsLoading(false);
+  }
+
+  async function openFamilyLinker(registration: EventRegistrationRecord) {
+    if (!supabase || !isAdmin) return;
+    setFamilyLinkRegistrationId(registration.id);
+    setFamilyMatches([]);
+    setFamilyLinkError('');
+    setFamilyLinkMessage('');
+    setFamilyMatchLoading(true);
+    setNewFamilyName(`Família ${registration.guardian_last_name || ''}`.trim());
+    if (registration.linked_family_id) {
+      setFamilyLinkMessage('Aquesta inscripció ja està vinculada a una família. Pots seleccionar una altra família només després de revisar-ne les dades.');
+    }
+
+    const email = registration.guardian_email?.trim();
+    const phone = registration.guardian_phone?.trim();
+    if (!email && !phone) {
+      setFamilyLinkError('La inscripció no conté correu electrònic ni telèfon per buscar coincidències. Pots crear una família nova.');
+      setFamilyMatchLoading(false);
+      return;
+    }
+
+    const queries = await Promise.all([
+      email ? supabase.from('guardians').select('id, family_id, first_name, last_name, email, phone').ilike('email', email) : Promise.resolve({ data: [], error: null } as any),
+      phone ? supabase.from('guardians').select('id, family_id, first_name, last_name, email, phone').eq('phone', phone) : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    const lookupError = queries.find(result => result.error)?.error;
+    if (lookupError) {
+      setFamilyLinkError('No s’han pogut cercar famílies coincidents: ' + lookupError.message);
+      setFamilyMatchLoading(false);
+      return;
+    }
+    const guardians = [...(queries[0].data ?? []), ...(queries[1].data ?? [])];
+    const byId = new Map(guardians.map((guardian: any) => [guardian.id, guardian]));
+    const familyIds = [...new Set(guardians.map((guardian: any) => guardian.family_id).filter(Boolean))] as string[];
+    if (familyIds.length) {
+      const { data: familyRows, error: familyError } = await supabase.from('families').select('id, family_name').in('id', familyIds);
+      if (familyError) {
+        setFamilyLinkError('S’han trobat contactes coincidents, però no s’han pogut consultar les famílies: ' + familyError.message);
+        setFamilyMatchLoading(false);
+        return;
+      }
+      setFamilyMatches((familyRows ?? []).map((family: any) => ({
+        id: family.id,
+        family_name: family.family_name,
+        guardian_names: [...byId.values()].filter((guardian: any) => guardian.family_id === family.id).map((guardian: any) => `${guardian.first_name} ${guardian.last_name || ''}`.trim()),
+      })));
+    }
+    setFamilyMatchLoading(false);
+  }
+
+  async function linkRegistrationToFamily(registration: EventRegistrationRecord, familyId: string) {
+    if (!supabase || !isAdmin) return;
+    setFamilyLinkSaving(true);
+    setFamilyLinkError('');
+    const { error: updateError } = await supabase.from('event_registrations').update({ linked_family_id: familyId }).eq('id', registration.id);
+    if (updateError) {
+      setFamilyLinkError('No s’ha pogut vincular la família: ' + updateError.message);
+    } else {
+      setRegistrations(current => current.map(row => row.id === registration.id ? { ...row, linked_family_id: familyId } : row));
+      setFamilyLinkMessage('Família vinculada correctament a la inscripció.');
+    }
+    setFamilyLinkSaving(false);
+  }
+
+  async function createFamilyFromRegistration(registration: EventRegistrationRecord) {
+    if (!supabase || !isAdmin) return;
+    if (!newFamilyName.trim()) {
+      setFamilyLinkError('Indica el nom de la família abans de crear-la.');
+      return;
+    }
+    setFamilyLinkSaving(true);
+    setFamilyLinkError('');
+    const { data: family, error: familyError } = await supabase.from('families').insert({
+      family_name: newFamilyName.trim(),
+      address: registration.address,
+      postal_code: registration.postal_code,
+      city: registration.city,
+    }).select('id, family_name').single();
+    if (familyError || !family) {
+      setFamilyLinkError('No s’ha pogut crear la família: ' + (familyError?.message || 'No s’ha retornat el registre creat.'));
+      setFamilyLinkSaving(false);
+      return;
+    }
+    const { error: guardianError } = await supabase.from('guardians').insert({
+      family_id: family.id,
+      first_name: registration.guardian_first_name?.trim() || 'Tutor/a',
+      last_name: registration.guardian_last_name?.trim() || null,
+      relationship: 'Tutor/a legal',
+      phone: registration.guardian_phone,
+      email: registration.guardian_email,
+    });
+    if (guardianError) {
+      setFamilyLinkError('La família s’ha creat, però no s’ha pogut crear el contacte del tutor: ' + guardianError.message + '. No tornis a crear la família; revisa-la abans de continuar.');
+      setFamilyLinkSaving(false);
+      return;
+    }
+    await linkRegistrationToFamily(registration, family.id);
+    setFamilyLinkSaving(false);
+  }
+
+  async function openPupilLinker(child: EventRegistrationPupil) {
+    if (!supabase || !isAdmin) return;
+    setPupilLinkId(child.id);
+    setPupilMatches([]);
+    setPupilLinkError('');
+    setPupilLinkMessage('');
+    setPupilMatchLoading(true);
+    // Cerca àmplia pel nom i, quan existeix, la data de naixement.
+    // Si els cognoms de la inscripció són buits, no filtrem per cognoms:
+    // així detectem fitxes existents amb cognoms també buits o encara no informats.
+    let query = supabase.from('pupils')
+      .select('id, first_name, last_name, birth_date, current_school, family_id')
+      .ilike('first_name', child.first_name.trim());
+    if (child.birth_date) query = query.eq('birth_date', child.birth_date);
+    const { data, error: searchError } = await query.limit(50);
+    if (searchError) {
+      setPupilLinkError('No s’ha pogut cercar l’alumne al CRM: ' + searchError.message);
+    } else {
+      const normalizedSurname = (child.last_name || '').trim().toLocaleLowerCase('ca');
+      const candidates = (data ?? []).filter((candidate: any) => {
+        if (!normalizedSurname) return true;
+        return (candidate.last_name || '').trim().toLocaleLowerCase('ca') === normalizedSurname;
+      }) as Array<{ id: string; first_name: string; last_name: string; birth_date: string | null; current_school: string | null; family_id: string | null }>;
+      setPupilMatches(candidates);
+      if (child.linked_pupil_id) setPupilLinkMessage('Aquest alumne ja està vinculat a una fitxa del CRM. Revisa les dades abans de canviar la vinculació.');
+      else if (candidates.length) setPupilLinkMessage('Hem trobat possibles coincidències pel nom' + (child.birth_date ? ' i la data de naixement' : '') + '. Revisa-les abans de crear una fitxa nova.');
+      else setPupilLinkMessage('No s’han trobat coincidències amb les dades disponibles. Pots crear una fitxa nova si has comprovat les dades.');
+    }
+    setPupilMatchLoading(false);
+  }
+
+  async function linkRegistrationPupil(child: EventRegistrationPupil, pupilId: string) {
+    if (!supabase || !isAdmin) return;
+    setPupilLinkSaving(true);
+    setPupilLinkError('');
+    const { error: updateError } = await supabase.from('event_registration_pupils').update({ linked_pupil_id: pupilId }).eq('id', child.id);
+    if (updateError) setPupilLinkError('No s’ha pogut vincular l’alumne: ' + updateError.message);
+    else {
+      setRegistrationPupils(current => current.map(row => row.id === child.id ? { ...row, linked_pupil_id: pupilId } : row));
+      setPupilLinkMessage('Alumne vinculat correctament a la fitxa del CRM.');
+    }
+    setPupilLinkSaving(false);
+  }
+
+  async function createPupilFromRegistration(registration: EventRegistrationRecord, child: EventRegistrationPupil) {
+    if (!supabase || !isAdmin) return;
+    if (!registration.linked_family_id) {
+      setPupilLinkError('Primer cal vincular la família de la inscripció.');
+      return;
+    }
+    setPupilLinkSaving(true);
+    setPupilLinkError('');
+    const { data: pupil, error: createError } = await supabase.from('pupils').insert({
+      family_id: registration.linked_family_id,
+      first_name: child.first_name.trim(),
+      last_name: child.last_name.trim(),
+      birth_date: child.birth_date,
+      current_school: child.current_school,
+    }).select('id').single();
+    if (createError || !pupil) {
+      setPupilLinkError('No s’ha pogut crear la fitxa de l’alumne: ' + (createError?.message || 'No s’ha retornat el registre creat.'));
+      setPupilLinkSaving(false);
+      return;
+    }
+    await linkRegistrationPupil(child, pupil.id);
+    setPupilLinkSaving(false);
+  }
+
+  async function createAdmissionFromRegistration(registration: EventRegistrationRecord, child: EventRegistrationPupil) {
+    if (!supabase || !isAdmin) return;
+    if (!child.linked_pupil_id) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: 'Primer cal vincular l’alumne amb una fitxa del CRM.' }));
+      return;
+    }
+    const event = events.find(item => item.id === registration.event_id);
+    if (!event?.academic_year_id) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: 'L’esdeveniment no té un any acadèmic assignat.' }));
+      return;
+    }
+    const requested = (child.requested_course || '').trim().toLocaleLowerCase('ca');
+    const courseCode = requested.includes('eso') && requested.includes('1r') ? 'S1'
+      : requested.includes('eso') && requested.includes('2n') ? 'S2'
+      : requested.includes('eso') && requested.includes('3r') ? 'S3'
+      : requested.includes('eso') && requested.includes('4t') ? 'S4'
+      : requested.includes('i3') ? 'I3'
+      : requested.includes('i4') ? 'I4'
+      : requested.includes('i5') ? 'I5'
+      : requested.includes('prim') && requested.includes('1r') ? 'P1'
+      : requested.includes('prim') && requested.includes('2n') ? 'P2'
+      : requested.includes('prim') && requested.includes('3r') ? 'P3'
+      : requested.includes('prim') && requested.includes('4t') ? 'P4'
+      : requested.includes('prim') && requested.includes('5è') ? 'P5'
+      : requested.includes('prim') && requested.includes('6è') ? 'P6'
+      : requested.match(/^[spi][1-6]$/i)?.[0]?.toUpperCase() || null;
+    if (!courseCode) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: `No podem identificar automàticament l’oferta per al curs «${child.requested_course || 'no indicat'}».` }));
+      return;
+    }
+    setAdmissionCreatingId(child.id);
+    setAdmissionErrors(current => ({ ...current, [child.id]: '' }));
+    setAdmissionMessages(current => ({ ...current, [child.id]: '' }));
+    const { data: offering, error: offeringError } = await supabase.from('course_offerings')
+      .select('id').eq('academic_year_id', event.academic_year_id).eq('course_name', courseCode).maybeSingle();
+    if (offeringError || !offering) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: 'No s’ha pogut identificar l’oferta del curs ' + courseCode + ': ' + (offeringError?.message || 'No existeix per a l’any acadèmic de l’esdeveniment.') }));
+      setAdmissionCreatingId(null);
+      return;
+    }
+    const { data: existing, error: existingError } = await supabase.from('admissions')
+      .select('id, status, course_offering_id, source, first_contact_date')
+      .eq('pupil_id', child.linked_pupil_id).eq('academic_year_id', event.academic_year_id).limit(1);
+    if (existingError) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: 'No s’ha pogut comprovar si ja existeix un expedient: ' + existingError.message }));
+      setAdmissionCreatingId(null);
+      return;
+    }
+    if (existing?.length) {
+      const currentAdmission = existing[0];
+      const existingCourse = courseCode;
+      setAdmissionMessages(current => ({ ...current, [child.id]: `Ja existeix un expedient per a ${existingCourse} (${years.find(y => y.id === event.academic_year_id)?.name || 'aquest any acadèmic'}). Estat: ${currentAdmission.status || 'sense estat indicat'}. Identificador: ${currentAdmission.id}. No s’ha creat cap duplicat.` }));
+      setAdmissionCreatingId(null);
+      return;
+    }
+    const { error: insertError } = await supabase.from('admissions').insert({
+      pupil_id: child.linked_pupil_id,
+      academic_year_id: event.academic_year_id,
+      course_offering_id: offering.id,
+      status: 'Nou contacte',
+      source: 'Portes obertes',
+      place_type: 'ORDINARIA',
+      first_contact_date: registration.submitted_at.slice(0, 10),
+    });
+    if (insertError) {
+      setAdmissionErrors(current => ({ ...current, [child.id]: 'No s’ha pogut crear l’expedient: ' + insertError.message }));
+    } else {
+      setAdmissionMessages(current => ({ ...current, [child.id]: `Expedient d’admissió creat correctament per a ${courseCode} (${years.find(y => y.id === event.academic_year_id)?.name || 'any acadèmic'}).` }));
+    }
+    setAdmissionCreatingId(null);
+  }
+
+  async function updateRegistrationStatus(registration: EventRegistrationRecord, nextStatus: 'pending' | 'reviewed') {
+    if (!supabase || !isAdmin) return;
+    const previousStatus = registration.registration_status;
+    setUpdatingRegistrationId(registration.id);
+    setRegistrationsError('');
+    const { error: updateError } = await supabase
+      .from('event_registrations').update({ registration_status: nextStatus }).eq('id', registration.id);
+    if (updateError) {
+      setRegistrationsError('No s’ha pogut actualitzar l’estat: ' + updateError.message);
+    } else {
+      setRegistrations(current => current.map(row => row.id === registration.id ? { ...row, registration_status: nextStatus } : row));
+      setRegistrationCounts(current => {
+        const next = { ...current };
+        const count = next[registration.event_id];
+        if (count) next[registration.event_id] = {
+          ...count,
+          pending: count.pending + (nextStatus === 'pending' ? 1 : 0) - (previousStatus === 'pending' ? 1 : 0),
+          reviewed: count.reviewed + (nextStatus === 'reviewed' ? 1 : 0) - (previousStatus === 'reviewed' ? 1 : 0),
+        };
+        return next;
+      });
+      setMessage('Estat de revisió actualitzat.');
+    }
+    setUpdatingRegistrationId(null);
+  }
+
+  useEffect(() => { void loadEvents(); }, []);
+
+  function resetForm() {
+    setEditingId(null);
+    setEventName('');
+    setEventType('Portes obertes');
+    setEventDate('');
+    setEndTime('');
+    setDescription('');
+    setFormUrl('');
+    setEventStatus('planned');
+    const activeYear = years.find(year => year.is_active) || years[0];
+    setYearId(activeYear?.id || '');
+    setShowForm(false);
+  }
+
+  function startEdit(item: OpenDayRecord) {
+    setEditingId(item.id);
+    setYearId(item.academic_year_id);
+    setEventName(item.event_name);
+    setEventType(item.event_type || 'Altres');
+    const localDate = new Date(item.event_date);
+    localDate.setMinutes(localDate.getMinutes() - localDate.getTimezoneOffset());
+    setEventDate(localDate.toISOString().slice(0, 16));
+    setEndTime(item.end_time || '');
+    setDescription(item.description || '');
+    setFormUrl(item.registration_form_url || '');
+    setEventStatus(item.event_status || 'planned');
+    setShowForm(true);
+    setError('');
+    setMessage('');
+  }
+
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || !isAdmin) return;
+    if (!yearId || !eventName.trim() || !eventDate) {
+      setError('Cal indicar el curs acadèmic, el nom i la data de l’esdeveniment.');
+      return;
+    }
+    if (formUrl.trim() && !/^https?:\/\//i.test(formUrl.trim())) {
+      setError('L’enllaç del formulari ha de començar per https:// o http://.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setMessage('');
+    const payload = {
+      academic_year_id: yearId,
+      event_name: eventName.trim(),
+      event_type: eventType,
+      event_date: new Date(eventDate).toISOString(),
+      end_time: endTime || null,
+      description: description.trim() || null,
+      registration_form_url: formUrl.trim() || null,
+      event_status: eventStatus,
     };
-  });
-  const maxCourseMetric = Math.max(1, ...courseMetrics.map(item => Math.max(item.preRegistrations, item.offeredPlaces)));
-  const recentAdmissions = admissions.slice(0, 6);
-  const admissionById = new Map(admissions.map(item => [item.id, item]));
-  const courseNameById = new Map(courses.map(item => [item.id, item.course_name]));
-  const pupilNameById = new Map(pupils.map(item => [item.id, `${item.first_name} ${item.last_name}`.trim()]));
+    const result = editingId
+      ? await supabase.from('open_days').update(payload).eq('id', editingId)
+      : await supabase.from('open_days').insert(payload);
+    if (result.error) {
+      setError('No s’ha pogut desar l’esdeveniment: ' + result.error.message);
+      setSaving(false);
+      return;
+    }
+    setMessage(editingId ? 'Esdeveniment actualitzat correctament.' : 'Esdeveniment creat correctament.');
+    resetForm();
+    await loadEvents();
+    setSaving(false);
+  }
 
-  return <section className="dashboard">
-    <div className="filters" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
-      <label className="course-filter">Curs acadèmic
-        <select value={yearId} onChange={event => setYearId(event.target.value)} disabled={years.length === 0}>
-          {years.map(year => <option key={year.id} value={year.id}>{year.name}{year.is_active ? ' · Actiu' : ''}</option>)}
-        </select>
-      </label>
-      <span className="pupils-status">Les dades s’obtenen directament de Supabase.</span>
+  async function handleDelete(item: OpenDayRecord) {
+    if (!supabase || !isAdmin) return;
+    if (!window.confirm(`Vols eliminar l’esdeveniment «${item.event_name}»? Aquesta acció no es pot desfer.`)) return;
+    setError('');
+    setMessage('');
+    const { error: deleteError } = await supabase.from('open_days').delete().eq('id', item.id);
+    if (deleteError) {
+      setError('No s’ha pogut eliminar l’esdeveniment: ' + deleteError.message);
+      return;
+    }
+    setMessage('Esdeveniment eliminat correctament.');
+    await loadEvents();
+  }
+
+  const yearName = new Map(years.map(year => [year.id, year.name]));
+  const statusLabels: Record<string, string> = {
+    planned: 'Previst',
+    open: 'Inscripcions obertes',
+    closed: 'Tancat',
+    cancelled: 'Cancel·lat',
+  };
+
+  return <section className="card">
+    <div className="pupils-toolbar">
+      <div>
+        <h3>Gestió d’esdeveniments</h3>
+        <p>Portes obertes, aula oberta i jornades informatives del centre.</p>
+      </div>
+      {isAdmin && <button className="primary" type="button" onClick={() => { resetForm(); setShowForm(true); setError(''); setMessage(''); }}>
+        <Plus size={16} /> Nou esdeveniment
+      </button>}
     </div>
+
     {error && <div className="auth-error" role="alert">{error}</div>}
-    {loading ? <p className="pupils-status">Carregant dades reals del tauler…</p> : <>
-      <div className="stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12, overflowX: 'auto' }}>
-        {[
-          ['Alumnes', pupilCount, 'Alumnes amb expedient en aquest curs'],
-          ['Expedients', admissions.length, 'Expedients del curs seleccionat'],
-          ['Entrevistes fetes', interviewsDone, 'Entrevistes inicials completades'],
-          ['Entrevistes pendents', interviewsPending, 'Sense entrevista o encara no feta'],
-          ['Preinscripcions', preRegistrations, 'Amb codi oficial informat'],
-          ['Matrícules', enrolled, 'Matrícula formalitzada o data informada'],
-        ].map(([label, value, description]) => <section className="card" key={String(label)}>
-          <small>{label}</small><h2>{value}</h2><em>{description}</em>
-        </section>)}
+    {message && <p className="pupils-status" role="status">{message}</p>}
+
+    {showForm && isAdmin && <form className="pupil-form" onSubmit={handleSave}>
+      <h3>{editingId ? 'Editar esdeveniment' : 'Crear esdeveniment'}</h3>
+      <div className="pupil-form-grid">
+        <label>Nom de l’esdeveniment *
+          <input required maxLength={180} value={eventName} onChange={e => setEventName(e.target.value)} placeholder="Ex. Portes obertes 2027" />
+        </label>
+        <label>Tipus
+          <select value={eventType} onChange={e => setEventType(e.target.value)}>
+            <option>Portes obertes</option>
+            <option>Aula oberta</option>
+            <option>Jornada informativa</option>
+            <option>Altres</option>
+          </select>
+        </label>
+        <label>Curs acadèmic *
+          <select required value={yearId} onChange={e => setYearId(e.target.value)}>
+            <option value="">Selecciona un curs</option>
+            {years.map(year => <option key={year.id} value={year.id}>{year.name}{year.is_active ? ' · Actiu' : ''}</option>)}
+          </select>
+        </label>
+        <label>Data i hora d’inici *
+          <input required type="datetime-local" value={eventDate} onChange={e => setEventDate(e.target.value)} />
+        </label>
+        <label>Hora de finalització
+          <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} />
+        </label>
+        <label>Estat
+          <select value={eventStatus} onChange={e => setEventStatus(e.target.value)}>
+            <option value="planned">Previst</option>
+            <option value="open">Inscripcions obertes</option>
+            <option value="closed">Tancat</option>
+            <option value="cancelled">Cancel·lat</option>
+          </select>
+        </label>
+        <label className="pupil-notes-field">Enllaç de Google Forms
+          <input type="url" maxLength={1000} value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="https://forms.gle/..." />
+        </label>
+        <label className="pupil-notes-field">Descripció
+          <textarea rows={3} maxLength={3000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Informació de la jornada..." />
+        </label>
       </div>
-      <section className="card" style={{ marginTop: 16 }}>
-        <h3>Preinscripcions i oferta de places per curs</h3>
-        <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', margin: '12px 0 16px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 12, height: 12, background: '#27865A', borderRadius: 2 }} /> Preinscripcions</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12 }}><i style={{ display: 'inline-block', width: 18, height: 3, background: '#D49B36' }} /> Places ofertades</span>
-        </div>
-        {courseMetrics.length ? <div style={{ overflowX: 'auto', padding: '8px 2px 0' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(42px, 1fr))`, gap: 8, alignItems: 'center', marginBottom: 8 }}>
-            {courseMetrics.map(item => <b key={item.id} style={{ minWidth: 42, textAlign: 'center', fontSize: 11, whiteSpace: 'nowrap' }}>{item.name}</b>)}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(courseMetrics.length, 1)}, minmax(42px, 1fr))`, gap: 8, alignItems: 'end' }}>
-            {courseMetrics.map(item => {
-              const barHeight = item.preRegistrations / maxCourseMetric * 190;
-              const offerBottom = item.offeredPlaces / maxCourseMetric * 190;
-              return <div key={item.id} style={{ minWidth: 42, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-                <b style={{ fontSize: 12 }}>{item.preRegistrations}</b>
-                <div title={`${item.name}: ${item.preRegistrations} preinscripcions; ${item.offeredPlaces} places ofertades`} style={{ position: 'relative', width: '100%', maxWidth: 48, height: 198, display: 'flex', alignItems: 'end', justifyContent: 'center', borderBottom: '1px solid var(--border, #d9d9d9)' }}>
-                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: `${offerBottom}px`, height: 3, background: '#D49B36', zIndex: 2 }} />
-                  <div style={{ width: '62%', height: `${Math.max(item.preRegistrations ? 3 : 0, barHeight)}px`, background: '#27865A', borderRadius: '4px 4px 0 0', zIndex: 1 }} />
+      <div className="pupil-form-actions">
+        <button className="secondary" type="button" onClick={resetForm}>Cancel·lar</button>
+        <button className="primary" type="submit" disabled={saving}>{saving ? 'Desant…' : 'Desar esdeveniment'}</button>
+      </div>
+    </form>}
+
+    {loading ? <p className="pupils-status">Carregant esdeveniments…</p> : events.length === 0 ? (
+      <div className="empty"><h3>Encara no hi ha esdeveniments</h3><p>{isAdmin ? 'Crea el primer esdeveniment amb el botó «Nou esdeveniment».' : 'Quan es creïn esdeveniments, apareixeran en aquesta secció.'}</p></div>
+    ) : <div className="places-table-wrap">
+      <table className="places-table">
+        <thead><tr><th>Esdeveniment</th><th>Tipus</th><th>Data i hora</th><th>Curs acadèmic</th><th>Estat</th><th>Inscripcions</th><th>Formulari</th>{isAdmin && <th>Accions</th>}</tr></thead>
+        <tbody>{events.map(item => {
+          const count = registrationCounts[item.id] || { registrations: 0, pupils: 0, pending: 0, reviewed: 0 };
+          return <tr key={item.id}>
+            <td><b>{item.event_name}</b>{item.description && <div><small>{item.description}</small></div>}</td>
+            <td>{item.event_type || '—'}</td>
+            <td>{new Date(item.event_date).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' })}{item.end_time ? ` – ${item.end_time.slice(0,5)}` : ''}</td>
+            <td>{yearName.get(item.academic_year_id) || '—'}</td>
+            <td>{statusLabels[item.event_status] || item.event_status}</td>
+            <td><b>{count.registrations}</b> inscripcions · {count.pupils} alumnes<div><small>{count.pending} pendents · {count.reviewed} revisades</small></div><button type="button" className="secondary" onClick={() => void openEventRegistrations(item.id)}>{selectedEventId === item.id ? 'Tancar detall' : 'Veure inscripcions'}</button></td>
+            <td>{item.registration_form_url ? <a href={item.registration_form_url} target="_blank" rel="noreferrer">Obrir formulari</a> : '—'}</td>
+            {isAdmin && <td><div className="pupil-form-actions"><button className="secondary" type="button" onClick={() => startEdit(item)}>Editar</button><button className="secondary" type="button" onClick={() => void handleDelete(item)}>Eliminar</button></div></td>}
+          </tr>;
+        })}</tbody>
+      </table>
+      {selectedEventId && <section className="pupil-profile" aria-label="Detall de les inscripcions">
+        <div className="pupil-profile-header"><div><span className="pupil-profile-kicker">INSCRIPCIONS DE L’ESDEVENIMENT</span><h3>{events.find(item => item.id === selectedEventId)?.event_name}</h3><p>{registrations.length} inscripcions · {registrationPupils.length} alumnes</p></div><button className="secondary" type="button" onClick={() => { setSelectedEventId(null); setRegistrations([]); setRegistrationPupils([]); }}>Tancar detall</button></div>
+        {registrationsError && <div className="auth-error" role="alert">{registrationsError}</div>}
+        {registrationsLoading ? <p className="pupils-status">Carregant inscripcions…</p> : registrations.length === 0 ? <p className="pupils-empty">Encara no hi ha inscripcions per a aquest esdeveniment.</p> : <div className="pupil-guardian-list" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '12px', width: '100%' }}>
+          {registrations.map(registration => {
+            const children = registrationPupils.filter(pupil => pupil.registration_id === registration.id);
+            const guardianName = `${registration.guardian_first_name || ''} ${registration.guardian_last_name || ''}`.trim() || 'Tutor/a no indicat';
+            return <article className="pupil-guardian-item" key={registration.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(180px, 220px)', alignItems: 'start', gap: '12px', width: '100%', maxWidth: 'none', boxSizing: 'border-box', margin: 0 }}>
+              <div style={{ minWidth: 0 }}><small>Tutor/a · {new Date(registration.submitted_at).toLocaleString('ca-ES')}</small><b>{guardianName}</b><span>{registration.guardian_email || 'Sense correu'} · {registration.guardian_phone || 'Sense telèfon'}</span>{(registration.address || registration.city || registration.postal_code) && <small>{[registration.address, registration.postal_code, registration.city].filter(Boolean).join(', ')}</small>}</div>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                <div><small>Vinculació amb el CRM</small><b>{registration.linked_family_id ? 'Família vinculada' : 'Família pendent de vincular'}</b></div>
+                {isAdmin && <button type="button" className="secondary" onClick={() => void openFamilyLinker(registration)}>{registration.linked_family_id ? 'Revisar família vinculada' : 'Vincular / crear família'}</button>}
+              </div>
+              {familyLinkRegistrationId === registration.id && isAdmin && <div className="pupil-family-section" style={{ gridColumn: '1 / -1', width: '100%', boxSizing: 'border-box' }}>
+                <h4>Vincular família al CRM</h4>
+                <p className="pupils-status">Busquem coincidències pel correu electrònic i el telèfon del tutor. Revisa els resultats abans de vincular.</p>
+                {familyMatchLoading ? <p className="pupils-status">Cercant famílies coincidents…</p> : familyMatches.length ? <div className="pupil-sibling-candidates">
+                  {familyMatches.map(family => <div className="pupil-sibling-candidate" key={family.id}><div><b>{family.family_name}</b><small>{family.guardian_names.join(', ') || 'Contacte familiar coincident'}</small></div><button type="button" className="secondary" disabled={familyLinkSaving} onClick={() => void linkRegistrationToFamily(registration, family.id)}>Vincular aquesta família</button></div>)}
+                </div> : !familyMatchLoading && <p className="pupils-status">No s’han trobat famílies coincidents amb les dades de contacte disponibles.</p>}
+                <div className="pupil-form" style={{ marginTop: '12px' }}>
+                  <h4>Crear una família nova</h4>
+                  {familyMatches.length > 0 && <p className="auth-error">Ja hi ha possibles coincidències. Crea una família nova només si has comprovat que no és cap de les famílies mostrades.</p>}
+                  <label>Nom de la família *<input maxLength={150} value={newFamilyName} onChange={event => setNewFamilyName(event.target.value)} /></label>
+                  <div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => { setFamilyLinkRegistrationId(null); setFamilyLinkError(''); setFamilyLinkMessage(''); }}>Tancar</button><button type="button" className="primary" disabled={familyLinkSaving || familyMatchLoading} onClick={() => void createFamilyFromRegistration(registration)}>{familyLinkSaving ? 'Desant…' : 'Crear família i tutor'}</button></div>
                 </div>
-                <small style={{ fontSize: 10, color: 'var(--muted, #718096)', textAlign: 'center', whiteSpace: 'nowrap' }}>{item.offeredPlaces} places</small>
-                <b style={{ fontSize: 12, textAlign: 'center' }}>{item.conversion.toLocaleString('ca-ES', { maximumFractionDigits: 0 })}%</b>
-                <small style={{ fontSize: 9, color: 'var(--muted, #718096)', textAlign: 'center', whiteSpace: 'nowrap' }}>{item.preRegisteredWithInterviewDone}/{item.interviewsDone} entrev.</small>
-              </div>;
-            })}
-          </div>
-        </div> : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
-        <p className="pupils-status" style={{ marginTop: 12, fontSize: 11 }}>Conversió = preinscripcions amb entrevista feta ÷ entrevistes fetes. Si no hi ha entrevistes fetes, es mostra 0%.</p>
-      </section>
-      <div className="columns">
-        <section className="card">
-          <h3>Expedients per curs</h3>
-          <p>Nombre d’expedients del curs acadèmic seleccionat.</p>
-          {courseCounts.length ? courseCounts.map(course => <div className="stage" key={course.id}>
-            <span>{course.course_name}</span>
-            <div><i style={{ width: `${course.count / maxCourseCount * 100}%` }} /></div>
-            <b>{course.count}</b>
-          </div>) : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
-        </section>
-        <section className="card">
-          <h3>Oferta de places</h3>
-          <p>Places configurades per a l’any acadèmic seleccionat.</p>
-          <div className="stage"><span>Places A</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_a, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_a, 0)}</b></div>
-          <div className="stage"><span>Places B</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_b, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_b, 0)}</b></div>
-          <div className="stage"><span>Ordinàries</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_ordinary, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_ordinary, 0)}</b></div>
-          <div className="stage"><span>Places totals</span><div /><b>{totalPlaces}</b></div>
-        </section>
-      </div>
-      <div className="columns" style={{ marginTop: 16 }}>
-        <section className="card">
-          <h3>Expedients recents</h3>
-          <p>Últims expedients incorporats al CRM.</p>
-          {recentAdmissions.length ? <div className="table">
-            <div><b>EXPEDIENT</b><b>CURS</b><b>DATA D’ALTA</b><b>ESTAT</b></div>
-            {recentAdmissions.map(item => <div key={item.id}>
-              <span>{pupilNameById.get(item.pupil_id) || 'Alumne no trobat'}</span>
-              <span>{courseNameById.get(item.course_offering_id || '') || '—'}</span>
-              <span>{new Date(item.created_at).toLocaleDateString('ca-ES')}</span>
-              <span>{item.status}</span>
-            </div>)}
-          </div> : <p className="pupils-status">Encara no hi ha expedients en aquest curs.</p>}
-        </section>
-        <section className="card">
-          <h3>Seguiments pendents</h3>
-          <p>Actuacions pendents registrades a les fitxes dels expedients.</p>
-          {pendingActivities.length ? pendingActivities.map(item => <div className="todo" key={item.id}>
-            <b>{item.activity_type}</b><small>{item.description || 'Sense descripció'} · {courseNameById.get(admissionById.get(item.admission_id)?.course_offering_id || '') || 'Curs no indicat'}</small>
-          </div>) : <p className="pupils-status">No hi ha actuacions pendents registrades en aquests expedients.</p>}
-        </section>
-      </div>
-    </>}
+                {familyLinkError && <div className="auth-error" role="alert">{familyLinkError}</div>}
+                {familyLinkMessage && <div className="auth-message" role="status">{familyLinkMessage}</div>}
+              </div>}
+              <div><small>Estat de revisió</small>{isAdmin ? <select aria-label={`Estat de revisió de ${guardianName}`} value={registration.registration_status} disabled={updatingRegistrationId === registration.id} onChange={event => void updateRegistrationStatus(registration, event.target.value as 'pending' | 'reviewed')}><option value="pending">Pendent</option><option value="reviewed">Revisada</option></select> : <b>{registration.registration_status === 'reviewed' ? 'Revisada' : registration.registration_status === 'pending' ? 'Pendent' : registration.registration_status}</b>}</div>
+              <div className="pupil-notes-field" style={{ gridColumn: '1 / -1', minWidth: 0, width: '100%', boxSizing: 'border-box' }}><small>Alumnes inscrits ({children.length})</small>{children.length ? children.map(child => <div key={child.id} className="pupil-sibling-item" style={{ display: 'block' }}><div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}><div><b>{child.first_name} {child.last_name}</b><small>{[child.requested_course, child.current_school, child.birth_date ? new Date(child.birth_date + 'T00:00:00').toLocaleDateString('ca-ES') : null].filter(Boolean).join(' · ') || 'Dades complementàries no indicades'}</small><small>{child.linked_pupil_id ? 'Fitxa del CRM vinculada' : 'Pendent de vincular al CRM'}</small></div><div className="pupil-form-actions">{isAdmin && <button type="button" className="secondary" onClick={() => void openPupilLinker(child)}>{child.linked_pupil_id ? 'Revisar vinculació' : 'Vincular / crear alumne'}</button>}{isAdmin && child.linked_pupil_id && <button type="button" className="primary" disabled={admissionCreatingId === child.id} onClick={() => void createAdmissionFromRegistration(registration, child)}>{admissionCreatingId === child.id ? 'Creant expedient…' : 'Crear expedient d’admissió'}</button>}</div></div>{admissionErrors[child.id] && <div className="auth-error" role="alert">{admissionErrors[child.id]}</div>}{admissionMessages[child.id] && <div className="auth-message" role="status">{admissionMessages[child.id]}</div>}{pupilLinkId === child.id && isAdmin && <div className="pupil-family-section" style={{ marginTop: '10px' }}><h4>Vincular alumne al CRM</h4><p className="pupils-status">Cerquem coincidències pel nom i els cognoms{child.birth_date ? ' i la data de naixement' : ''}. Revisa les dades abans de vincular.</p>{pupilMatchLoading ? <p className="pupils-status">Cercant alumnes coincidents…</p> : pupilMatches.length ? <div className="pupil-sibling-candidates">{pupilMatches.map(match => <div className="pupil-sibling-candidate" key={match.id}><div><b>{match.first_name} {match.last_name}</b><small>{[match.birth_date, match.current_school, match.family_id === registration.linked_family_id ? 'Mateixa família' : match.family_id ? 'Associat a una altra família' : 'Sense família vinculada'].filter(Boolean).join(' · ')}</small></div><button type="button" className="secondary" disabled={pupilLinkSaving} onClick={() => void linkRegistrationPupil(child, match.id)}>Vincular aquesta fitxa</button></div>)}</div> : !pupilMatchLoading && <p className="pupils-status">No s’han trobat alumnes coincidents.</p>}{!pupilMatches.length && <div className="pupil-form"><h4>Crear una fitxa nova</h4>{!registration.linked_family_id && <p className="auth-error">Cal vincular primer la família abans de crear l’alumne.</p>}<div className="pupil-form-actions"><button type="button" className="secondary" onClick={() => { setPupilLinkId(null); setPupilLinkError(''); setPupilLinkMessage(''); }}>Tancar</button><button type="button" className="primary" disabled={pupilLinkSaving || !registration.linked_family_id || pupilMatchLoading} onClick={() => void createPupilFromRegistration(registration, child)}>{pupilLinkSaving ? 'Desant…' : 'Crear alumne i vincular'}</button></div></div>}{pupilLinkError && <div className="auth-error" role="alert">{pupilLinkError}</div>}{pupilLinkMessage && <div className="auth-message" role="status">{pupilLinkMessage}</div>}</div>}</div>) : <span>No hi ha alumnes associats.</span>}</div>
+              {registration.notes && <div className="pupil-profile-notes" style={{ gridColumn: '1 / -1' }}><small>Observacions</small><p>{registration.notes}</p></div>}
+            </article>;
+          })}
+        </div>}
+      </section>}
+    </div>}
   </section>;
 }
+
 
 export default function App() {
   const [page, setPage] = useState('Tauler');
   const [openPupilId, setOpenPupilId] = useState<string | null>(null);
-  const [showPupilProfile, setShowPupilProfile] = useState(false);
   const [open, setOpen] = useState(false);
   const [access, setAccess] = useState<AccessState>(supabaseConfigured ? 'checking' : 'unconfigured');
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState('');
   const [authError, setAuthError] = useState('');
   const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [gmailError, setGmailError] = useState('');
 
   useEffect(() => {
     if (!supabase) {
@@ -2535,6 +2828,27 @@ export default function App() {
     setAccess('signed-out');
   }
 
+  async function handleGmailConnect() {
+    if (!supabase || role !== 'admin' || gmailBusy) return;
+    setGmailBusy(true);
+    setGmailError('');
+    try {
+      const { data, error } = await supabase.functions.invoke('gmail-auth-start', {
+        method: 'POST',
+        body: {},
+      });
+      if (error) throw error;
+      const authUrl = data?.auth_url;
+      if (typeof authUrl !== 'string' || !authUrl.startsWith('https://accounts.google.com/')) {
+        throw new Error(data?.error || 'La funció no ha retornat un enllaç d’autorització vàlid.');
+      }
+      window.location.assign(authUrl);
+    } catch (err) {
+      setGmailError(err instanceof Error ? err.message : 'No s’ha pogut iniciar la connexió amb Gmail.');
+      setGmailBusy(false);
+    }
+  }
+
   if (access === 'unconfigured') {
     return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
   }
@@ -2567,13 +2881,18 @@ export default function App() {
     <main>
       <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>VCS Admissions　/　<b>{page}</b></span><Search size={18} /></header>
       <article>
-        <div className="heading"><div><small>GESTIÓ D’ADMISSIONS</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
+        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div>{role === 'admin' && <button className="secondary" type="button" onClick={() => void handleGmailConnect()} disabled={gmailBusy}>{gmailBusy ? 'Connectant amb Google…' : 'Connectar compte de Gmail'}</button>}</div>
+        {gmailError && <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>{gmailError}</div>}
         
-        {page === 'Entrevistes' ? (
-          showPupilProfile
-            ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} onExit={() => { setShowPupilProfile(false); setOpenPupilId(null); }} />
-            : <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); }} />
-        ) : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <DashboardSection /> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
+        {page === 'Entrevistes' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Tauler' ? <>
+          <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
+          <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
+          <div className="columns">
+            <section className="card"><h3>Estat dels expedients</h3><p>Distribució d’exemple per fase del procés</p>{[['Nou contacte', 18], ['Primer contacte', 12], ['Visita pendent', 8], ['Visita realitzada', 15], ['Preinscripció', 21], ['Matrícula formalitzada', 16]].map(([s, n]) => <div className="stage" key={s}><span>{s}</span><div><i style={{ width: (Number(n) / 21 * 100) + '%' }} /></div><b>{n}</b></div>)}</section>
+            <section className="card"><h3>Seguiments pendents</h3><p>Exemples d’accions que requereixen atenció</p>{[['Contactar famílies', '3 expedients sense resposta'], ['Preparar visites', 'Visites pendents de confirmar'], ['Revisar preinscripcions', 'Documentació pendent']].map(x => <div className="todo" key={x[0]}><b>{x[0]}</b><small>{x[1]}</small></div>)}</section>
+          </div>
+          <section className="card"><h3>Expedients recents</h3><p>Registres ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia', 'I3', '07/11/2026', 'Visita pendent'], ['Exemple: Família Soler', '1r ESO', '06/11/2026', 'Primer contacte'], ['Exemple: Família Pujol', '1r Primària', '05/11/2026', 'Preinscripció']].map(r => <div key={r[0]}>{r.map(c => <span key={c}>{c}</span>)}</div>)}</div></section>
+        </> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
         <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
       </article>
     </main>
