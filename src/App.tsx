@@ -2192,6 +2192,254 @@ function PlacesSection({ role }: { role: string }) {
 
 
 
+
+type DashboardAdmission = {
+  id: string;
+  pupil_id: string;
+  course_offering_id: string | null;
+  status: string;
+  place_type: string | null;
+  pre_registration_code: string | null;
+  pre_registration_date: string | null;
+  enrollment_date: string | null;
+  created_at: string;
+};
+type DashboardInterview = {
+  id: string;
+  admission_id: string;
+  interview_date: string | null;
+  interview_status: 'No fet' | 'Fet';
+};
+type DashboardActivity = {
+  id: string;
+  admission_id: string;
+  activity_type: string;
+  description: string | null;
+  activity_date: string | null;
+  completed: boolean;
+};
+type DashboardCourse = { id: string; course_name: string; stage: string };
+type DashboardPupil = { id: string; first_name: string; last_name: string };
+type DashboardOffer = { course_offering_id: string; places_a: number; places_b: number; places_ordinary: number };
+type DashboardMonth = { label: string; count: number };
+
+function DashboardSection() {
+  const [years, setYears] = useState<Array<AcademicYearOption & { start_date?: string | null }>>([]);
+  const [yearId, setYearId] = useState('');
+  const [yearStart, setYearStart] = useState('');
+  const [admissions, setAdmissions] = useState<DashboardAdmission[]>([]);
+  const [interviews, setInterviews] = useState<DashboardInterview[]>([]);
+  const [activities, setActivities] = useState<DashboardActivity[]>([]);
+  const [courses, setCourses] = useState<DashboardCourse[]>([]);
+  const [pupils, setPupils] = useState<DashboardPupil[]>([]);
+  const [offers, setOffers] = useState<DashboardOffer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    async function loadYears() {
+      if (!supabase) { setError('No hi ha connexió amb Supabase.'); setLoading(false); return; }
+      const { data, error: queryError } = await supabase.from('academic_years')
+        .select('id, name, is_active, start_date')
+        .order('start_date', { ascending: false });
+      if (queryError) { setError('No s’han pogut carregar els cursos acadèmics: ' + queryError.message); setLoading(false); return; }
+      const options = (data ?? []) as Array<AcademicYearOption & { start_date?: string | null }>;
+      setYears(options);
+      const active = options.find(item => item.is_active) || options[0];
+      if (active) {
+        setYearId(active.id);
+        setYearStart(active.start_date || '');
+      } else {
+        setError('No hi ha cap curs acadèmic registrat a Supabase.');
+        setLoading(false);
+      }
+    }
+    void loadYears();
+  }, []);
+
+  useEffect(() => {
+    async function loadDashboard() {
+      if (!supabase || !yearId) return;
+      setLoading(true); setError('');
+      const [
+        { data: admissionRows, error: admissionError },
+        { data: courseRows, error: courseError },
+        { data: offerRows, error: offerError },
+      ] = await Promise.all([
+        supabase.from('admissions')
+          .select('id, pupil_id, course_offering_id, status, place_type, pre_registration_code, pre_registration_date, enrollment_date, created_at')
+          .eq('academic_year_id', yearId)
+          .order('created_at', { ascending: false }),
+        supabase.from('course_offerings')
+          .select('id, course_name, stage')
+          .eq('academic_year_id', yearId)
+          .order('course_name', { ascending: true }),
+        supabase.from('course_place_offers')
+          .select('course_offering_id, places_a, places_b, places_ordinary')
+          .eq('academic_year_id', yearId),
+      ]);
+      if (admissionError || courseError || offerError) {
+        setError('No s’han pogut carregar les dades del tauler: ' + (admissionError?.message || courseError?.message || offerError?.message));
+        setLoading(false); return;
+      }
+      const admissionData = (admissionRows ?? []) as DashboardAdmission[];
+      const admissionIds = admissionData.map(item => item.id);
+      let interviewData: DashboardInterview[] = [];
+      let activityData: DashboardActivity[] = [];
+      if (admissionIds.length) {
+        const [{ data: interviewRows, error: interviewError }, { data: activityRows, error: activityError }] = await Promise.all([
+          supabase.from('interviews').select('id, admission_id, interview_date, interview_status')
+            .eq('is_primary', true).in('admission_id', admissionIds),
+          supabase.from('activities').select('id, admission_id, activity_type, description, activity_date, completed')
+            .eq('completed', false).in('admission_id', admissionIds)
+            .order('activity_date', { ascending: true, nullsFirst: false }).limit(6),
+        ]);
+        if (interviewError || activityError) {
+          setError('No s’han pogut carregar les entrevistes o actuacions: ' + (interviewError?.message || activityError?.message));
+          setLoading(false); return;
+        }
+        interviewData = (interviewRows ?? []) as DashboardInterview[];
+        activityData = (activityRows ?? []) as DashboardActivity[];
+      }
+      let pupilData: DashboardPupil[] = [];
+      const pupilIds = [...new Set(admissionData.map(item => item.pupil_id).filter(Boolean))];
+      if (pupilIds.length) {
+        const { data: pupilRows, error: pupilError } = await supabase.from('pupils')
+          .select('id, first_name, last_name').in('id', pupilIds);
+        if (pupilError) { setError('No s’han pogut carregar els noms dels alumnes: ' + pupilError.message); setLoading(false); return; }
+        pupilData = (pupilRows ?? []) as DashboardPupil[];
+      }
+      setPupils(pupilData);
+      setAdmissions(admissionData);
+      setInterviews(interviewData);
+      setActivities(activityData);
+      setCourses((courseRows ?? []) as DashboardCourse[]);
+      setOffers((offerRows ?? []) as DashboardOffer[]);
+      setLoading(false);
+    }
+    void loadDashboard();
+  }, [yearId]);
+
+  useEffect(() => {
+    const selected = years.find(item => item.id === yearId);
+    if (selected) setYearStart(selected.start_date || '');
+  }, [yearId, years]);
+
+  const interviewMap = new Map(interviews.map(item => [item.admission_id, item]));
+  const pupilCount = new Set(admissions.map(item => item.pupil_id).filter(Boolean)).size;
+  const interviewsDone = admissions.filter(item => interviewMap.get(item.id)?.interview_status === 'Fet').length;
+  const interviewsPending = admissions.filter(item => {
+    const interview = interviewMap.get(item.id);
+    return !interview || interview.interview_status !== 'Fet';
+  }).length;
+  const preRegistrations = admissions.filter(item => Boolean(item.pre_registration_code?.trim())).length;
+  const enrolled = admissions.filter(item => item.status === 'Matrícula formalitzada' || Boolean(item.enrollment_date)).length;
+  const pendingActivities = activities.filter(item => !item.completed);
+  const courseCounts = courses.map(course => ({
+    ...course,
+    count: admissions.filter(item => item.course_offering_id === course.id).length,
+  }));
+  const maxCourseCount = Math.max(1, ...courseCounts.map(item => item.count));
+  const offerMap = new Map(offers.map(item => [item.course_offering_id, item]));
+  const totalPlaces = offers.reduce((sum, item) => sum + item.places_a + item.places_b + item.places_ordinary, 0);
+  const monthly: DashboardMonth[] = (() => {
+    const start = yearStart ? new Date(`${yearStart}T00:00:00`) : new Date(new Date().getFullYear(), 8, 1);
+    if (Number.isNaN(start.getTime())) return [];
+    return Array.from({ length: 12 }, (_, index) => {
+      const date = new Date(start.getFullYear(), start.getMonth() + index, 1);
+      const next = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+      const count = admissions.filter(item => {
+        const created = new Date(item.created_at);
+        return created >= date && created < next;
+      }).length;
+      return { label: date.toLocaleDateString('ca-ES', { month: 'short' }), count };
+    });
+  })();
+  const maxMonthly = Math.max(1, ...monthly.map(item => item.count));
+  const recentAdmissions = admissions.slice(0, 6);
+  const admissionById = new Map(admissions.map(item => [item.id, item]));
+  const courseNameById = new Map(courses.map(item => [item.id, item.course_name]));
+  const pupilNameById = new Map(pupils.map(item => [item.id, `${item.first_name} ${item.last_name}`.trim()]));
+
+  return <section className="dashboard">
+    <div className="filters" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+      <label className="course-filter">Curs acadèmic
+        <select value={yearId} onChange={event => setYearId(event.target.value)} disabled={years.length === 0}>
+          {years.map(year => <option key={year.id} value={year.id}>{year.name}{year.is_active ? ' · Actiu' : ''}</option>)}
+        </select>
+      </label>
+      <span className="pupils-status">Les dades s’obtenen directament de Supabase.</span>
+    </div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    {loading ? <p className="pupils-status">Carregant dades reals del tauler…</p> : <>
+      <div className="stats">
+        {[
+          ['Alumnes', pupilCount, 'Alumnes amb expedient en aquest curs'],
+          ['Expedients', admissions.length, 'Expedients del curs seleccionat'],
+          ['Entrevistes fetes', interviewsDone, 'Entrevistes inicials completades'],
+          ['Entrevistes pendents', interviewsPending, 'Sense entrevista o encara no feta'],
+          ['Preinscripcions', preRegistrations, 'Amb codi oficial informat'],
+          ['Matrícules', enrolled, 'Matrícula formalitzada o data informada'],
+        ].map(([label, value, description]) => <section className="card" key={String(label)}>
+          <small>{label}</small><h2>{value}</h2><em>{description}</em>
+        </section>)}
+      </div>
+      <div className="columns">
+        <section className="card">
+          <h3>Expedients per curs</h3>
+          <p>Nombre d’expedients del curs acadèmic seleccionat.</p>
+          {courseCounts.length ? courseCounts.map(course => <div className="stage" key={course.id}>
+            <span>{course.course_name}</span>
+            <div><i style={{ width: `${course.count / maxCourseCount * 100}%` }} /></div>
+            <b>{course.count}</b>
+          </div>) : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
+        </section>
+        <section className="card">
+          <h3>Oferta de places</h3>
+          <p>Places configurades per a l’any acadèmic seleccionat.</p>
+          <div className="stage"><span>Places A</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_a, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_a, 0)}</b></div>
+          <div className="stage"><span>Places B</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_b, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_b, 0)}</b></div>
+          <div className="stage"><span>Ordinàries</span><div><i style={{ width: `${totalPlaces ? offers.reduce((sum, item) => sum + item.places_ordinary, 0) / totalPlaces * 100 : 0}%` }} /></div><b>{offers.reduce((sum, item) => sum + item.places_ordinary, 0)}</b></div>
+          <div className="stage"><span>Places totals</span><div /><b>{totalPlaces}</b></div>
+        </section>
+      </div>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Evolució mensual d’altes d’expedients</h3>
+        <p>Nombre d’expedients creats al CRM cada mes, a partir de la data de registre de Supabase.</p>
+        {monthly.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', alignItems: 'end', gap: 8, minHeight: 170, paddingTop: 12 }}>
+          {monthly.map(item => <div key={item.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'end', gap: 6, height: 150, minWidth: 0 }}>
+            <b style={{ fontSize: 12 }}>{item.count}</b>
+            <div title={`${item.label}: ${item.count} expedients`} style={{ width: '100%', maxWidth: 38, height: `${Math.max(3, item.count / maxMonthly * 105)}px`, background: 'var(--accent, #92243a)', borderRadius: '5px 5px 0 0' }} />
+            <small style={{ fontSize: 11, textTransform: 'capitalize' }}>{item.label}</small>
+          </div>)}
+        </div> : <p className="pupils-status">No es pot calcular l’evolució mensual perquè el curs no té data d’inici.</p>}
+      </section>
+      <div className="columns" style={{ marginTop: 16 }}>
+        <section className="card">
+          <h3>Expedients recents</h3>
+          <p>Últims expedients incorporats al CRM.</p>
+          {recentAdmissions.length ? <div className="table">
+            <div><b>EXPEDIENT</b><b>CURS</b><b>DATA D’ALTA</b><b>ESTAT</b></div>
+            {recentAdmissions.map(item => <div key={item.id}>
+              <span>{pupilNameById.get(item.pupil_id) || 'Alumne no trobat'}</span>
+              <span>{courseNameById.get(item.course_offering_id || '') || '—'}</span>
+              <span>{new Date(item.created_at).toLocaleDateString('ca-ES')}</span>
+              <span>{item.status}</span>
+            </div>)}
+          </div> : <p className="pupils-status">Encara no hi ha expedients en aquest curs.</p>}
+        </section>
+        <section className="card">
+          <h3>Seguiments pendents</h3>
+          <p>Actuacions pendents registrades a les fitxes dels expedients.</p>
+          {pendingActivities.length ? pendingActivities.map(item => <div className="todo" key={item.id}>
+            <b>{item.activity_type}</b><small>{item.description || 'Sense descripció'} · {courseNameById.get(admissionById.get(item.admission_id)?.course_offering_id || '') || 'Curs no indicat'}</small>
+          </div>) : <p className="pupils-status">No hi ha actuacions pendents registrades en aquests expedients.</p>}
+        </section>
+      </div>
+    </>}
+  </section>;
+}
+
 export default function App() {
   const [page, setPage] = useState('Tauler');
   const [openPupilId, setOpenPupilId] = useState<string | null>(null);
@@ -2294,21 +2542,13 @@ export default function App() {
     <main>
       <header><button className="hamb" onClick={() => setOpen(true)}><Menu /></button><span>VCS Admissions　/　<b>{page}</b></span><Search size={18} /></header>
       <article>
-        <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
+        <div className="heading"><div><small>GESTIÓ D’ADMISSIONS</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div></div>
         
         {page === 'Entrevistes' ? (
           showPupilProfile
             ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} onExit={() => { setShowPupilProfile(false); setOpenPupilId(null); }} />
             : <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); }} />
-        ) : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <>
-          <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
-          <div className="stats">{[['Expedients oberts', '58', '+12%'], ['Visites realitzades', '23', '+8%'], ['Preinscripcions', '21', '+5%'], ['Matrícules formalitzades', '16', '+3']].map(x => <section className="card" key={x[0]}><small>{x[0]}</small><h2>{x[1]}</h2><em>↗ {x[2]} respecte del curs anterior</em></section>)}</div>
-          <div className="columns">
-            <section className="card"><h3>Estat dels expedients</h3><p>Distribució d’exemple per fase del procés</p>{[['Nou contacte', 18], ['Primer contacte', 12], ['Visita pendent', 8], ['Visita realitzada', 15], ['Preinscripció', 21], ['Matrícula formalitzada', 16]].map(([s, n]) => <div className="stage" key={s}><span>{s}</span><div><i style={{ width: (Number(n) / 21 * 100) + '%' }} /></div><b>{n}</b></div>)}</section>
-            <section className="card"><h3>Seguiments pendents</h3><p>Exemples d’accions que requereixen atenció</p>{[['Contactar famílies', '3 expedients sense resposta'], ['Preparar visites', 'Visites pendents de confirmar'], ['Revisar preinscripcions', 'Documentació pendent']].map(x => <div className="todo" key={x[0]}><b>{x[0]}</b><small>{x[1]}</small></div>)}</section>
-          </div>
-          <section className="card"><h3>Expedients recents</h3><p>Registres ficticis per mostrar el disseny</p><div className="table"><div><b>ALUMNE / FAMÍLIA</b><b>CURS</b><b>DATA</b><b>ESTAT</b></div>{[['Exemple: Família Garcia', 'I3', '07/11/2026', 'Visita pendent'], ['Exemple: Família Soler', '1r ESO', '06/11/2026', 'Primer contacte'], ['Exemple: Família Pujol', '1r Primària', '05/11/2026', 'Preinscripció']].map(r => <div key={r[0]}>{r.map(c => <span key={c}>{c}</span>)}</div>)}</div></section>
-        </> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
+        ) : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <DashboardSection /> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
         <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
       </article>
     </main>
