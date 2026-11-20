@@ -2511,7 +2511,22 @@ function GmailSettingsSection({ role }: { role: string }) {
     }
   }
 
-  useEffect(() => { void refreshStatus(); }, [role]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const gmailResult = params.get('gmail');
+    if (gmailResult === 'connected') {
+      setNotice('Gmail s’ha autoritzat correctament.');
+      // Netejar el paràmetre del retorn i actualitzar l’estat del servidor.
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+      void refreshStatus();
+      return;
+    }
+    if (gmailResult === 'error') {
+      setError('No s’ha pogut completar l’autorització de Gmail. Torna-ho a provar.');
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+    }
+    void refreshStatus();
+  }, [role]);
 
   return <section className="card gmail-settings">
     <h3>Connexió amb Gmail</h3>
@@ -2528,7 +2543,7 @@ function GmailSettingsSection({ role }: { role: string }) {
         <button className="secondary" type="button" onClick={() => void refreshStatus()} disabled={checking || connecting}>Actualitzar estat</button>
         <button className="primary" type="button" onClick={() => void connectGmail()} disabled={checking || connecting}>{connecting ? 'Connectant…' : connected ? 'Tornar a autoritzar Gmail' : 'Connectar amb Google'}</button>
       </div>
-      <p className="comm-hint">En prémer «Connectar amb Google», seràs redirigit a Google per autoritzar el compte. En acabar, torna al CRM i prem «Actualitzar estat».</p>
+      <p className="comm-hint">En prémer «Connectar amb Google», seràs redirigit a Google per autoritzar el compte. En acabar, tornaràs automàticament al CRM i l’estat s’actualitzarà.</p>
     </>}
     {notice && <p className="success-message">{notice}</p>}
     {error && <p className="error-message">{error}</p>}
