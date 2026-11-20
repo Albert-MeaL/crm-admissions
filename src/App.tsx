@@ -2768,6 +2768,12 @@ export default function App() {
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [gmailError, setGmailError] = useState('');
+  const [testEmailTo, setTestEmailTo] = useState('vedrunacarmesabadell@vedruna.cat');
+  const [testEmailSubject, setTestEmailSubject] = useState('Prova d’enviament des de VCS Admissions');
+  const [testEmailMessage, setTestEmailMessage] = useState('Aquest és un correu de prova enviat des del CRM VCS Admissions.');
+  const [testEmailBusy, setTestEmailBusy] = useState(false);
+  const [testEmailResult, setTestEmailResult] = useState('');
+  const [testEmailError, setTestEmailError] = useState('');
 
   useEffect(() => {
     if (!supabase) {
@@ -2849,6 +2855,33 @@ export default function App() {
     }
   }
 
+  async function handleGmailTestSend(event: FormEvent) {
+    event.preventDefault();
+    if (!supabase || role !== 'admin' || testEmailBusy) return;
+    setTestEmailBusy(true);
+    setTestEmailResult('');
+    setTestEmailError('');
+    try {
+      const { data, error } = await supabase.functions.invoke('gmail-send', {
+        method: 'POST',
+        body: {
+          to: testEmailTo.trim(),
+          subject: testEmailSubject.trim(),
+          message: testEmailMessage,
+        },
+      });
+      if (error) throw new Error(data?.error || error.message);
+      if (data?.success !== true) {
+        throw new Error(data?.error || 'El servei no ha confirmat l’enviament.');
+      }
+      setTestEmailResult(data.message || 'Correu enviat correctament.');
+    } catch (err) {
+      setTestEmailError(err instanceof Error ? err.message : 'No s’ha pogut enviar el correu de prova.');
+    } finally {
+      setTestEmailBusy(false);
+    }
+  }
+
   if (access === 'unconfigured') {
     return <div className="auth-shell"><div className="auth-card"><h1>VCS Admissions</h1><div className="auth-error">No s’ha configurat la connexió amb Supabase. Revisa les variables d’entorn de Vercel.</div></div></div>;
   }
@@ -2883,6 +2916,21 @@ export default function App() {
       <article>
         <div className="heading"><div><small>CURS 2027–2028</small><h1>{page}</h1><p>Seguiment del procés d'admissions del centre.</p></div>{role === 'admin' && <button className="secondary" type="button" onClick={() => void handleGmailConnect()} disabled={gmailBusy}>{gmailBusy ? 'Connectant amb Google…' : 'Connectar compte de Gmail'}</button>}</div>
         {gmailError && <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>{gmailError}</div>}
+        {role === 'admin' && <section className="card" style={{ marginBottom: 20 }}>
+          <h3>Prova d’enviament de Gmail</h3>
+          <p>El correu s’enviarà des del compte institucional autoritzat. Aquesta eina només està disponible per a l’administrador.</p>
+          <form onSubmit={handleGmailTestSend} style={{ display: 'grid', gap: 12, maxWidth: 680 }}>
+            <label htmlFor="gmail-test-to">Destinatari</label>
+            <input id="gmail-test-to" type="email" required value={testEmailTo} onChange={event => setTestEmailTo(event.target.value)} />
+            <label htmlFor="gmail-test-subject">Assumpte</label>
+            <input id="gmail-test-subject" type="text" required maxLength={200} value={testEmailSubject} onChange={event => setTestEmailSubject(event.target.value)} />
+            <label htmlFor="gmail-test-message">Missatge</label>
+            <textarea id="gmail-test-message" required maxLength={50000} rows={5} value={testEmailMessage} onChange={event => setTestEmailMessage(event.target.value)} />
+            <div><button className="secondary" type="submit" disabled={testEmailBusy}>{testEmailBusy ? 'Enviant…' : 'Enviar correu de prova'}</button></div>
+          </form>
+          {testEmailResult && <div role="status" style={{ marginTop: 12, color: '#18794e' }}>{testEmailResult}</div>}
+          {testEmailError && <div className="auth-error" role="alert" style={{ marginTop: 12 }}>{testEmailError}</div>}
+        </section>}
         
         {page === 'Entrevistes' ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Esdeveniments' ? <EventsSection role={role} /> : page === 'Tauler' ? <>
           <div className="filters"><button>Curs 2027–2028　⌄</button><button>Totes les etapes　⌄</button><span>Entorn de prova</span></div>
