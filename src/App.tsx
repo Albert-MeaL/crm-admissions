@@ -2567,31 +2567,53 @@ function CommunicationsSection({ role }: { role: string }) {
   }
 
   const courseOptions = courses.filter(c=>c.academic_year_id===selectedYear);
-  return <section className="section-stack">
+  const totalAttachmentSize = files.reduce((n, f) => n + f.size, 0);
+  return <section className="section-stack communications-page">
+    <style>{`
+      .communications-page .comm-intro { margin: 6px 0 20px; max-width: 900px; line-height: 1.55; }
+      .communications-page .comm-filter-grid { display:grid; grid-template-columns:repeat(3,minmax(180px,1fr)); gap:16px; margin:18px 0 14px; align-items:end; }
+      .communications-page .comm-filter-grid label, .communications-page .comm-field { display:flex; flex-direction:column; gap:7px; min-width:0; font-weight:600; color:#53616a; }
+      .communications-page .comm-filter-grid select, .communications-page .comm-field input, .communications-page .comm-field textarea { width:100%; box-sizing:border-box; border:1px solid #d7dadd; border-radius:8px; padding:11px 12px; background:#fff; color:#24313a; font:inherit; }
+      .communications-page .comm-filter-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+      .communications-page .comm-recipient-panel { border:1px solid #dce5e1; background:#f7faf8; border-radius:10px; padding:16px; margin:14px 0 22px; }
+      .communications-page .comm-recipient-count { font-size:18px; font-weight:700; color:#234f43; }
+      .communications-page .recipient-preview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 20px; margin-top:10px; }
+      .communications-page .recipient-preview p { margin:3px 0; overflow-wrap:anywhere; }
+      .communications-page .comm-form { display:flex; flex-direction:column; gap:16px; margin-top:20px; }
+      .communications-page .comm-field textarea { min-height:230px; resize:vertical; line-height:1.5; }
+      .communications-page .comm-hint { margin:-7px 0 0; font-size:13px; color:#738087; }
+      .communications-page .comm-attachments { border:1px dashed #cbd2d0; border-radius:10px; padding:16px; background:#fbfcfb; }
+      .communications-page .comm-attachments input { max-width:100%; margin-top:8px; }
+      .communications-page .comm-file-list { margin:10px 0 0; color:#53616a; font-size:13px; overflow-wrap:anywhere; }
+      .communications-page .comm-form-actions { display:flex; justify-content:flex-end; padding-top:4px; }
+      .communications-page .comm-history-row { display:flex; justify-content:space-between; gap:16px; align-items:center; padding:13px 0; border-bottom:1px solid #edf0ef; }
+      .communications-page .comm-history-row:last-child { border-bottom:0; }
+      .communications-page .comm-history-row small { display:block; margin-top:4px; color:#738087; }
+      @media(max-width:760px) { .communications-page .comm-filter-grid { grid-template-columns:1fr; } .communications-page .recipient-preview { grid-template-columns:1fr; } .communications-page .comm-history-row { align-items:flex-start; flex-direction:column; } }
+    `}</style>
     <section className="card">
       <h3>Nova comunicació</h3>
-      <p>Prepara un enviament individualitzat a tots els tutors legals amb correu electrònic vàlid dels expedients del curs seleccionat. Per defecte s’inclouen tots els estats; pots restringir la selecció amb els filtres. Cada adreça rebrà un missatge individual i els correus duplicats s’unificaran. Els esborranys es desen a Supabase; l’enviament real encara no s’activa en aquesta fase.</p>
+      <p className="comm-intro">Prepara un enviament individualitzat a tots els tutors legals amb correu electrònic vàlid dels expedients del curs seleccionat. Per defecte s’inclouen tots els estats; pots restringir la selecció amb els filtres. Cada adreça rebrà un missatge individual i els correus duplicats s’unificaran. Els esborranys es desen a Supabase; l’enviament real encara no està activat en aquesta fase.</p>
       {role !== 'admin' ? <p className="pupils-status">Només l’administrador pot crear comunicacions.</p> : <>
-        <div className="form-grid">
+        <div className="comm-filter-grid">
           <label>Curs acadèmic<select value={selectedYear} onChange={e=>{setSelectedYear(e.target.value);setSelectedCourse('');setPreviewRecipients([]);}}><option value="">Selecciona curs acadèmic</option>{years.map(y=><option key={y.id} value={y.id}>{y.name}{y.is_active?' · Actiu':''}</option>)}</select></label>
           <label>Curs<select value={selectedCourse} onChange={e=>{setSelectedCourse(e.target.value);setPreviewRecipients([]);}}><option value="">Tots els cursos</option>{courseOptions.map(c=><option key={c.id} value={c.id}>{c.course_name}</option>)}</select></label>
-          <label>Filtre opcional d’estat<select value={selectedStatuses[0] || ''} onChange={e=>{setSelectedStatuses(e.target.value?[e.target.value]:[]);setPreviewRecipients([]);}}><option value="">Tots els estats</option><option value="Nou contacte">Nou contacte</option><option value="Primer contacte">Primer contacte</option><option value="Informació enviada">Informació enviada</option><option value="Visita pendent">Visita pendent</option><option value="Visita realitzada">Visita realitzada</option><option value="Seguiment">Seguiment</option><option value="Preinscripció">Preinscripció</option><option value="Matrícula formalitzada">Matrícula formalitzada</option></select></label>
+          <label>Estat de l’expedient<select value={selectedStatuses[0] || ''} onChange={e=>{setSelectedStatuses(e.target.value?[e.target.value]:[]);setPreviewRecipients([]);}}><option value="">Tots els estats</option><option value="Nou contacte">Nou contacte</option><option value="Primer contacte">Primer contacte</option><option value="Informació enviada">Informació enviada</option><option value="Visita pendent">Visita pendent</option><option value="Visita realitzada">Visita realitzada</option><option value="Seguiment">Seguiment</option><option value="Preinscripció">Preinscripció</option><option value="Matrícula formalitzada">Matrícula formalitzada</option></select></label>
         </div>
-        <button className="secondary" type="button" disabled={busy||!selectedYear} onClick={buildRecipients}>{busy?'Carregant…':'Calcular destinataris'}</button>
-        {previewRecipients.length>0 && <div className="card-subtle"><b>{previewRecipients.length} destinataris únics</b><div className="recipient-preview">{previewRecipients.slice(0,8).map(r=><p key={r.email}>{r.name} · {r.email} <small>({r.pupil_name})</small></p>)}{previewRecipients.length>8&&<p>i {previewRecipients.length-8} més…</p>}</div></div>}
-        <form onSubmit={saveDraft} className="communication-form section-stack">
-          <label>Assumpte<input value={subject} onChange={e=>setSubject(e.target.value)} maxLength={200} required /></label>
-          <label>Missatge<textarea value={message} onChange={e=>setMessage(e.target.value)} rows={8} maxLength={50000} required placeholder="Pots utilitzar {{nom_tutor}}, {{nom_alumne}} i {{correu_tutor}}." /></label>
-          <p className="pupils-status">Variables disponibles: {'{{nom_tutor}}'}, {'{{nom_alumne}}'} i {'{{correu_tutor}}'}.</p>
-          <label>Documents adjunts<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp,.ppt,.pptx" onChange={e=>setFiles(Array.from(e.target.files||[]))} /></label>
-          {files.length>0&&<p>{files.map(f=>f.name).join(' · ')} ({(files.reduce((n,f)=>n+f.size,0)/1024/1024).toFixed(1)} MB)</p>}
-          <button className="primary" type="submit" disabled={busy}>{busy?'Desant…':'Desar esborrany'}</button>
+        <div className="comm-filter-actions"><button className="secondary" type="button" disabled={busy||!selectedYear} onClick={buildRecipients}>{busy?'Calculant…':'Calcular destinataris'}</button><span className="pupils-status">La selecció inclou tots els estats si no n’esculls cap.</span></div>
+        {previewRecipients.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">{previewRecipients.length} destinataris únics</div><div className="recipient-preview">{previewRecipients.slice(0,12).map(r=><p key={r.email}><b>{r.name}</b><br/><small>{r.email} · {r.pupil_name}</small></p>)}{previewRecipients.length>12&&<p>i {previewRecipients.length-12} destinataris més…</p>}</div></div>}
+        <form onSubmit={saveDraft} className="comm-form">
+          <label className="comm-field">Assumpte<input value={subject} onChange={e=>setSubject(e.target.value)} maxLength={200} required placeholder="Assumpte del correu" /></label>
+          <label className="comm-field">Missatge<textarea value={message} onChange={e=>setMessage(e.target.value)} rows={10} maxLength={50000} required placeholder="Escriu el missatge. Pots utilitzar {{nom_tutor}}, {{nom_alumne}} i {{correu_tutor}}." /></label>
+          <p className="comm-hint">Variables disponibles: {'{{nom_tutor}}'}, {'{{nom_alumne}}'} i {'{{correu_tutor}}'}.</p>
+          <div className="comm-attachments"><label className="comm-field">Documents adjunts<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp,.ppt,.pptx" onChange={e=>setFiles(Array.from(e.target.files||[]))} /></label>{files.length>0&&<div className="comm-file-list">{files.map(f=>f.name).join(' · ')}<br/>Mida total: {(totalAttachmentSize/1024/1024).toFixed(1)} MB</div>}<p className="comm-hint" style={{marginTop:8}}>Mida màxima total: 20 MB.</p></div>
+          <div className="comm-form-actions"><button className="primary" type="submit" disabled={busy}>{busy?'Desant…':'Desar esborrany'}</button></div>
         </form>
       </>}
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
     </section>
     <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><button className="secondary" onClick={loadData}>Actualitzar</button></div>
-      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="communication-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span></div>)}
+      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span></div>)}
     </section>
   </section>;
 }
