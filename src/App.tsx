@@ -2466,6 +2466,75 @@ function DashboardSection() {
   </section>;
 }
 
+function GmailSettingsSection({ role }: { role: string }) {
+  const [checking, setChecking] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function refreshStatus() {
+    if (!supabase || role !== 'admin') {
+      setChecking(false);
+      return;
+    }
+    setChecking(true);
+    setError('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('gmail-auth-status', { body: {} });
+      if (invokeError) throw invokeError;
+      if (data?.error) throw new Error(data.error);
+      setConnected(Boolean(data?.connected));
+      setExpiresAt(data?.expires_at ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No s’ha pogut consultar l’estat de Gmail.');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function connectGmail() {
+    if (!supabase) return;
+    setConnecting(true);
+    setError('');
+    setNotice('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('gmail-auth-start', { body: {} });
+      if (invokeError) throw invokeError;
+      if (data?.error) throw new Error(data.error);
+      if (!data?.auth_url || typeof data.auth_url !== 'string') throw new Error('La funció no ha retornat l’adreça d’autorització de Google.');
+      window.location.assign(data.auth_url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No s’ha pogut iniciar la connexió amb Gmail.');
+      setConnecting(false);
+    }
+  }
+
+  useEffect(() => { void refreshStatus(); }, [role]);
+
+  return <section className="card gmail-settings">
+    <h3>Connexió amb Gmail</h3>
+    <p>Autoritza el compte de Google que utilitzarà el CRM per enviar comunicacions individualitzades. Les credencials es desen a Supabase i no es mostren a l’aplicació.</p>
+    {role !== 'admin' ? <p className="pupils-status">Només l’administrador pot gestionar la connexió de Gmail.</p> : <>
+      <div className="gmail-status-panel">
+        <div><b>Estat de la connexió</b><p>{checking ? 'Comprovant connexió…' : connected ? 'Credencials de Gmail desades' : 'Gmail no està connectat'}</p>
+          {connected && expiresAt && <small>Caducitat del token d’accés: {new Date(expiresAt).toLocaleString('ca-ES')}</small>}
+          {connected && <small>El token de renovació està disponible al servidor.</small>}
+        </div>
+        <span className={connected ? 'gmail-status-pill connected' : 'gmail-status-pill'}>{checking ? 'Comprovant' : connected ? 'Autoritzat' : 'Desconnectat'}</span>
+      </div>
+      <div className="gmail-actions">
+        <button className="secondary" type="button" onClick={() => void refreshStatus()} disabled={checking || connecting}>Actualitzar estat</button>
+        <button className="primary" type="button" onClick={() => void connectGmail()} disabled={checking || connecting}>{connecting ? 'Connectant…' : connected ? 'Tornar a autoritzar Gmail' : 'Connectar amb Google'}</button>
+      </div>
+      <p className="comm-hint">En prémer «Connectar amb Google», seràs redirigit a Google per autoritzar el compte. En acabar, torna al CRM i prem «Actualitzar estat».</p>
+    </>}
+    {notice && <p className="success-message">{notice}</p>}
+    {error && <p className="error-message">{error}</p>}
+  </section>;
+}
+
 function CommunicationsSection({ role }: { role: string }) {
   const [loading, setLoading] = useState(true);
   const [years, setYears] = useState<Array<{id:string;name:string;is_active:boolean}>>([]);
@@ -2577,6 +2646,13 @@ function CommunicationsSection({ role }: { role: string }) {
       .communications-page .comm-filter-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
       .communications-page .comm-recipient-panel { border:1px solid #dce5e1; background:#f7faf8; border-radius:10px; padding:16px; margin:14px 0 22px; }
       .communications-page .comm-recipient-count { font-size:18px; font-weight:700; color:#234f43; }
+      .gmail-settings .gmail-status-panel { display:flex; justify-content:space-between; align-items:center; gap:16px; border:1px solid #dce5e0; background:#f8fbf9; border-radius:10px; padding:18px; margin:18px 0; }
+      .gmail-settings .gmail-status-panel p { margin:6px 0; }
+      .gmail-settings .gmail-status-panel small { display:block; color:#738087; margin-top:4px; }
+      .gmail-settings .gmail-status-pill { border-radius:999px; padding:6px 12px; background:#f1eee9; color:#765d45; font-size:13px; white-space:nowrap; }
+      .gmail-settings .gmail-status-pill.connected { background:#e5f3eb; color:#246342; }
+      .gmail-settings .gmail-actions { display:flex; flex-wrap:wrap; gap:10px; }
+      @media(max-width:600px) { .gmail-settings .gmail-status-panel { align-items:flex-start; flex-direction:column; } }
       .communications-page .recipient-preview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 20px; margin-top:10px; }
       .communications-page .recipient-preview p { margin:3px 0; overflow-wrap:anywhere; }
       .communications-page .comm-form { display:flex; flex-direction:column; gap:16px; margin-top:20px; }
@@ -2711,7 +2787,7 @@ export default function App() {
       <label>GESTIÓ</label>
       {items.map(([name, Icon]) => <button key={name} className={page === name ? 'nav active' : 'nav'} onClick={() => { setPage(name); setOpen(false); }}><Icon size={18} />{name}</button>)}
       <div className="bottom">
-        <button className="nav"><Settings size={18} />Configuració</button>
+        <button className={page === 'Configuració' ? 'nav active' : 'nav'} onClick={() => { setPage('Configuració'); setOpen(false); }}><Settings size={18} />Configuració</button>
         <div className="user"><i>AD</i><div><b>{session.user.email}</b><small>{role === 'admin' ? 'Administrador' : 'Equip d’admissions'}</small></div></div>
         <button className="nav signout" onClick={handleSignOut}><LogOut size={18} />Tancar sessió</button>
       </div>
@@ -2726,7 +2802,7 @@ export default function App() {
           showPupilProfile
             ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} onExit={() => { setShowPupilProfile(false); setOpenPupilId(null); }} />
             : <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); }} />
-        ) : page === 'Comunicacions' ? <CommunicationsSection role={role} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <DashboardSection /> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
+        ) : page === 'Comunicacions' ? <CommunicationsSection role={role} /> : page === 'Configuració' ? <GmailSettingsSection role={role} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <DashboardSection /> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
         <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
       </article>
     </main>
