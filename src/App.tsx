@@ -2570,19 +2570,19 @@ function CommunicationsSection({ role }: { role: string }) {
   return <section className="section-stack">
     <section className="card">
       <h3>Nova comunicació</h3>
-      <p>Prepara un enviament individualitzat a les adreces dels tutors legals. Els esborranys es desen a Supabase; l’enviament real encara no s’activa en aquesta fase.</p>
+      <p>Prepara un enviament individualitzat a tots els tutors legals amb correu electrònic vàlid dels expedients del curs seleccionat. Per defecte s’inclouen tots els estats; pots restringir la selecció amb els filtres. Cada adreça rebrà un missatge individual i els correus duplicats s’unificaran. Els esborranys es desen a Supabase; l’enviament real encara no s’activa en aquesta fase.</p>
       {role !== 'admin' ? <p className="pupils-status">Només l’administrador pot crear comunicacions.</p> : <>
         <div className="form-grid">
           <label>Curs acadèmic<select value={selectedYear} onChange={e=>{setSelectedYear(e.target.value);setSelectedCourse('');setPreviewRecipients([]);}}><option value="">Selecciona curs acadèmic</option>{years.map(y=><option key={y.id} value={y.id}>{y.name}{y.is_active?' · Actiu':''}</option>)}</select></label>
           <label>Curs<select value={selectedCourse} onChange={e=>{setSelectedCourse(e.target.value);setPreviewRecipients([]);}}><option value="">Tots els cursos</option>{courseOptions.map(c=><option key={c.id} value={c.id}>{c.course_name}</option>)}</select></label>
-          <label>Estat de l’expedient<select multiple value={selectedStatuses} onChange={e=>setSelectedStatuses(Array.from(e.target.selectedOptions).map(o=>o.value))}><option value="Nou contacte">Nou contacte</option><option value="Primer contacte">Primer contacte</option><option value="Informació enviada">Informació enviada</option><option value="Visita pendent">Visita pendent</option><option value="Visita realitzada">Visita realitzada</option><option value="Seguiment">Seguiment</option><option value="Preinscripció">Preinscripció</option><option value="Matrícula formalitzada">Matrícula formalitzada</option></select></label>
+          <label>Filtre opcional d’estat<select value={selectedStatuses[0] || ''} onChange={e=>{setSelectedStatuses(e.target.value?[e.target.value]:[]);setPreviewRecipients([]);}}><option value="">Tots els estats</option><option value="Nou contacte">Nou contacte</option><option value="Primer contacte">Primer contacte</option><option value="Informació enviada">Informació enviada</option><option value="Visita pendent">Visita pendent</option><option value="Visita realitzada">Visita realitzada</option><option value="Seguiment">Seguiment</option><option value="Preinscripció">Preinscripció</option><option value="Matrícula formalitzada">Matrícula formalitzada</option></select></label>
         </div>
         <button className="secondary" type="button" disabled={busy||!selectedYear} onClick={buildRecipients}>{busy?'Carregant…':'Calcular destinataris'}</button>
         {previewRecipients.length>0 && <div className="card-subtle"><b>{previewRecipients.length} destinataris únics</b><div className="recipient-preview">{previewRecipients.slice(0,8).map(r=><p key={r.email}>{r.name} · {r.email} <small>({r.pupil_name})</small></p>)}{previewRecipients.length>8&&<p>i {previewRecipients.length-8} més…</p>}</div></div>}
-        <form onSubmit={saveDraft} className="communication-form">
+        <form onSubmit={saveDraft} className="communication-form section-stack">
           <label>Assumpte<input value={subject} onChange={e=>setSubject(e.target.value)} maxLength={200} required /></label>
           <label>Missatge<textarea value={message} onChange={e=>setMessage(e.target.value)} rows={8} maxLength={50000} required placeholder="Pots utilitzar {{nom_tutor}}, {{nom_alumne}} i {{correu_tutor}}." /></label>
-          <p className="pupils-status">Variables: {'{{nom_tutor}}'}, {'{{nom_alumne}}'}, {'{{correu_tutor}}'}.</p>
+          <p className="pupils-status">Variables disponibles: {'{{nom_tutor}}'}, {'{{nom_alumne}}'} i {'{{correu_tutor}}'}.</p>
           <label>Documents adjunts<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp,.ppt,.pptx" onChange={e=>setFiles(Array.from(e.target.files||[]))} /></label>
           {files.length>0&&<p>{files.map(f=>f.name).join(' · ')} ({(files.reduce((n,f)=>n+f.size,0)/1024/1024).toFixed(1)} MB)</p>}
           <button className="primary" type="submit" disabled={busy}>{busy?'Desant…':'Desar esborrany'}</button>
