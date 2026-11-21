@@ -2473,6 +2473,29 @@ function GmailSettingsSection({ role }: { role: string }) {
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [testEmail, setTestEmail] = useState('albertmerino2@gmail.com');
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testResult, setTestResult] = useState('');
+  const [testError, setTestError] = useState('');
+
+  async function sendTestEmail() {
+    if (!supabase) return;
+    const destination = testEmail.trim();
+    if (!destination) { setTestError('Introdueix una adreça de correu electrònic.'); return; }
+    setSendingTest(true); setTestError(''); setTestResult('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('gmail-send-test', {
+        body: { to: destination },
+      });
+      if (invokeError) throw invokeError;
+      if (data?.error) throw new Error(data.error);
+      setTestResult(data?.message || `Correu de prova enviat a ${destination}.`);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'No s’ha pogut enviar el correu de prova.');
+    } finally {
+      setSendingTest(false);
+    }
+  }
 
   async function refreshStatus() {
     if (!supabase || role !== 'admin') {
@@ -2544,6 +2567,16 @@ function GmailSettingsSection({ role }: { role: string }) {
         <button className="primary" type="button" onClick={() => void connectGmail()} disabled={checking || connecting}>{connecting ? 'Connectant…' : connected ? 'Tornar a autoritzar Gmail' : 'Connectar amb Google'}</button>
       </div>
       <p className="comm-hint">En prémer «Connectar amb Google», seràs redirigit a Google per autoritzar el compte. En acabar, tornaràs automàticament al CRM i l’estat s’actualitzarà.</p>
+      <div className="gmail-test-panel">
+        <h4>Enviar correu de prova</h4>
+        <p>Envia un únic missatge de comprovació des del compte institucional. No crea cap comunicació ni modifica els enviaments pendents.</p>
+        <label htmlFor="gmail-test-email">Adreça de destinació</label>
+        <input id="gmail-test-email" type="email" value={testEmail} onChange={event => setTestEmail(event.target.value)} placeholder="nom@exemple.com" />
+        <button className="primary" type="button" onClick={() => void sendTestEmail()} disabled={!connected || checking || sendingTest || !testEmail.trim()}>{sendingTest ? 'Enviant…' : 'Enviar correu de prova'}</button>
+        {!connected && <small>Connecta Gmail abans d’enviar la prova.</small>}
+        {testResult && <p className="success-message">{testResult}</p>}
+        {testError && <p className="error-message">{testError}</p>}
+      </div>
     </>}
     {notice && <p className="success-message">{notice}</p>}
     {error && <p className="error-message">{error}</p>}
