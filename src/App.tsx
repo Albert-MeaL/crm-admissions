@@ -2618,7 +2618,7 @@ function CommunicationsSection({ role }: { role: string }) {
       supabase.from('academic_years').select('id,name,is_active').order('name', {ascending:false}),
       supabase.from('course_offerings').select('id,academic_year_id,course_name,stage'),
       supabase.from('admissions').select('id,pupil_id,academic_year_id,course_offering_id,status').order('created_at',{ascending:false}),
-      supabase.from('communications').select('id,subject,status,total_recipients,sent_count,failed_count,created_at,pupil_id,admission_id').order('created_at',{ascending:false}).limit(30),
+      supabase.from('communications').select('id,subject,message,status,total_recipients,sent_count,failed_count,created_at,pupil_id,admission_id').order('created_at',{ascending:false}).limit(30),
       supabase.from('pupils').select('id,first_name,last_name')
     ]);
     if (yearRes.error || courseRes.error || admissionRes.error || commRes.error || pupilRes.error) {
