@@ -2602,6 +2602,8 @@ function CommunicationsSection({ role }: { role: string }) {
   const [error, setError] = useState('');
   const [previewRecipients, setPreviewRecipients] = useState<Array<{guardian_id:string;email:string;name:string;pupil_name:string;pupil_id:string;admission_id:string;course_offering_id?:string}>>([]);
   const [individualDrafts, setIndividualDrafts] = useState<Record<string,{subject:string;message:string;files:File[]}>>({});
+  const [dryRunResults, setDryRunResults] = useState<Array<{pupil:string; recipients:number; attachments:number; ok:boolean}>>([]);
+  const [validatingDryRun, setValidatingDryRun] = useState(false);
 
   async function loadData() {
     if (!supabase) return;
@@ -2610,7 +2612,7 @@ function CommunicationsSection({ role }: { role: string }) {
       supabase.from('academic_years').select('id,name,is_active').order('name', {ascending:false}),
       supabase.from('course_offerings').select('id,academic_year_id,course_name,stage'),
       supabase.from('admissions').select('id,pupil_id,academic_year_id,course_offering_id,status').order('created_at',{ascending:false}),
-      supabase.from('communications').select('id,subject,status,total_recipients,sent_count,failed_count,created_at').order('created_at',{ascending:false}).limit(30),
+      supabase.from('communications').select('id,subject,status,total_recipients,sent_count,failed_count,created_at,pupil_id,admission_id').order('created_at',{ascending:false}).limit(30),
       supabase.from('pupils').select('id,first_name,last_name')
     ]);
     if (yearRes.error || courseRes.error || admissionRes.error || commRes.error || pupilRes.error) {
@@ -2750,6 +2752,39 @@ function CommunicationsSection({ role }: { role: string }) {
     finally { setBusy(false); }
   }
 
+  async function validateThreeIndividualDrafts() {
+    if (!supabase || role !== 'admin') return;
+    setValidatingDryRun(true); setDryRunResults([]); setError(''); setNotice('');
+    const expected = [
+      { pupilId: '0e108ea0-c74a-488b-92a4-892a31496601', pupil: 'Joan prova formulari', recipients: 1, attachments: 1 },
+      { pupilId: 'e955ca12-959a-4349-813f-9f92c93fff01', pupil: 'Laia Prova CRM', recipients: 2, attachments: 1 },
+      { pupilId: '0b2fc2bb-369e-4501-afb5-e31b406046ec', pupil: 'Marc Prova CRM', recipients: 2, attachments: 1 },
+    ];
+    const results:Array<{pupil:string;recipients:number;attachments:number;ok:boolean}> = [];
+    try {
+      for (const item of expected) {
+        const matches = communications.filter(c => c.pupil_id === item.pupilId && c.status === 'draft');
+        if (matches.length !== 1) throw new Error(`${item.pupil}: s'esperava exactament un esborrany draft vinculat a aquest alumne, però se n'han trobat ${matches.length}. Actualitza l'historial i revisa els esborranys abans de validar.`);
+        const communication = matches[0];
+        if (communication.status !== 'draft') throw new Error(`L'esborrany de ${item.pupil} no està en estat draft (${communication.status}). No s'ha validat.`);
+        const { data, error: invokeError } = await supabase.functions.invoke('gmail-send', { body: { communication_id: communication.id, dry_run: true } });
+        if (invokeError) throw new Error(`Validació de ${item.pupil}: ${invokeError.message}`);
+        if (!data?.success || data?.dry_run !== true) throw new Error(`Validació de ${item.pupil}: ${data?.error || 'La funció no ha confirmat dry_run.'}`);
+        const actualRecipients = Number(data.recipients || 0);
+        const actualAttachments = Number(data.attachments || 0);
+        const ok = actualRecipients === item.recipients && actualAttachments === item.attachments;
+        results.push({ pupil: item.pupil, recipients: actualRecipients, attachments: actualAttachments, ok });
+        setDryRunResults([...results]);
+        if (!ok) throw new Error(`${item.pupil}: esperàvem ${item.recipients} destinataris i ${item.attachments} adjunts, però la funció ha validat ${actualRecipients} destinataris i ${actualAttachments} adjunts.`);
+      }
+      setNotice('Validació dry-run superada per als tres alumnes. 5 destinataris i 3 adjunts comprovats. No s’ha enviat cap correu.');
+    } catch (e:any) {
+      setError(e.message || "No s'han pogut validar els tres esborranys.");
+    } finally {
+      setValidatingDryRun(false);
+    }
+  }
+
   function updateIndividualDraft(admissionId:string, patch:Partial<{subject:string;message:string;files:File[]}>) {
     setIndividualDrafts(current=>({ ...current, [admissionId]: { subject: current[admissionId]?.subject || '', message: current[admissionId]?.message || '', files: current[admissionId]?.files || [], ...patch } }));
   }
@@ -2850,7 +2885,8 @@ function CommunicationsSection({ role }: { role: string }) {
       </>}
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
     </section>
-    <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><button className="secondary" onClick={loadData}>Actualitzar</button></div>
+    <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="secondary" onClick={loadData}>Actualitzar</button><button className="secondary" type="button" disabled={validatingDryRun || role !== 'admin'} onClick={()=>void validateThreeIndividualDrafts()}>{validatingDryRun?'Validant sense enviar…':'Validar els 3 esborranys (dry-run)'}</button></div></div>
+      {dryRunResults.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">Resultat de validació sense enviament</div>{dryRunResults.map(r=><p key={r.pupil} style={{margin:'8px 0'}}><b>{r.ok?'✓':'✕'} {r.pupil}</b> · {r.recipients} destinataris · {r.attachments} adjunts</p>)}</div>}
       {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span></div>)}
     </section>
   </section>;
