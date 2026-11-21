@@ -2600,7 +2600,8 @@ function CommunicationsSection({ role }: { role: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [previewRecipients, setPreviewRecipients] = useState<Array<{guardian_id:string;email:string;name:string;pupil_name:string;pupil_id:string;admission_id:string}>>([]);
+  const [previewRecipients, setPreviewRecipients] = useState<Array<{guardian_id:string;email:string;name:string;pupil_name:string;pupil_id:string;admission_id:string;course_offering_id?:string}>>([]);
+  const [individualDrafts, setIndividualDrafts] = useState<Record<string,{subject:string;message:string;files:File[]}>>({});
 
   async function loadData() {
     if (!supabase) return;
@@ -2749,6 +2750,52 @@ function CommunicationsSection({ role }: { role: string }) {
     finally { setBusy(false); }
   }
 
+  function updateIndividualDraft(admissionId:string, patch:Partial<{subject:string;message:string;files:File[]}>) {
+    setIndividualDrafts(current=>({ ...current, [admissionId]: { subject: current[admissionId]?.subject || '', message: current[admissionId]?.message || '', files: current[admissionId]?.files || [], ...patch } }));
+  }
+
+  async function saveIndividualDrafts() {
+    if (!supabase || role !== 'admin') return;
+    setBusy(true); setError(''); setNotice('');
+    const createdIds:string[] = [];
+    try {
+      const grouped = [...new Map(previewRecipients.map(r=>[r.admission_id,r])).values()];
+      if (!grouped.length) throw new Error('Primer prepara i valida els destinataris.');
+      for (const group of grouped) {
+        const draft = individualDrafts[group.admission_id];
+        if (!draft?.subject.trim() || !draft?.message.trim()) throw new Error(`Falten l’assumpte o el missatge de ${group.pupil_name}.`);
+        if (draft.files.reduce((sum,file)=>sum+file.size,0) > 20*1024*1024) throw new Error(`Els adjunts de ${group.pupil_name} superen els 20 MB.`);
+      }
+      const {data:authData} = await supabase.auth.getUser();
+      for (const group of grouped) {
+        const draft = individualDrafts[group.admission_id];
+        const recipients = previewRecipients.filter(r=>r.admission_id===group.admission_id);
+        const {data:communication,error:commError} = await supabase.from('communications').insert({
+          subject:draft.subject.trim(), message:draft.message, academic_year_id:selectedYear||null,
+          course_offering_id:group.course_offering_id||null, pupil_id:group.pupil_id, admission_id:group.admission_id,
+          status:'draft', total_recipients:recipients.length, created_by:authData.user?.id
+        }).select('id').single();
+        if (commError || !communication) throw commError || new Error(`No s’ha pogut crear l’esborrany de ${group.pupil_name}.`);
+        createdIds.push(communication.id);
+        const recipientRows = recipients.map(r=>({communication_id:communication.id,pupil_id:r.pupil_id,admission_id:r.admission_id,guardian_id:r.guardian_id,recipient_name:r.name,recipient_email:r.email,pupil_name:r.pupil_name,status:'pending'}));
+        const {error:recipientError} = await supabase.from('communication_recipients').insert(recipientRows);
+        if (recipientError) throw recipientError;
+        for (const file of draft.files) {
+          const path = `${communication.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w.\-]/g,'_')}`;
+          const {error:uploadError} = await supabase.storage.from('communication-attachments').upload(path,file,{contentType:file.type||'application/octet-stream',upsert:false});
+          if (uploadError) throw uploadError;
+          const {error:attachmentError} = await supabase.from('communication_attachments').insert({communication_id:communication.id,file_name:file.name,storage_path:path,mime_type:file.type||null,file_size:file.size});
+          if (attachmentError) throw attachmentError;
+        }
+      }
+      setNotice(`S’han desat ${createdIds.length} esborranys independents. No s’ha enviat cap correu.`);
+      setIndividualDrafts({}); setPreviewRecipients([]); setSelectedAdmissionIds([]); await loadData();
+    } catch(e:any) {
+      const partial = createdIds.length ? ` S’han creat ${createdIds.length} esborranys abans de l’error; revisa l’historial abans de repetir.` : '';
+      setError((e.message || 'No s’han pogut desar els esborranys.') + partial);
+    } finally { setBusy(false); }
+  }
+
   const courseOptions = courses.filter(c=>c.academic_year_id===selectedYear);
   const totalAttachmentSize = files.reduce((n, f) => n + f.size, 0);
   return <section className="section-stack communications-page">
@@ -2766,6 +2813,11 @@ function CommunicationsSection({ role }: { role: string }) {
       .gmail-settings .gmail-status-pill { border-radius:999px; padding:6px 12px; background:#f1eee9; color:#765d45; font-size:13px; white-space:nowrap; }
       .gmail-settings .gmail-status-pill.connected { background:#e5f3eb; color:#246342; }
       .gmail-settings .gmail-actions { display:flex; flex-wrap:wrap; gap:10px; }
+      .communications-page .comm-editor-list { margin-top:22px; }
+      .communications-page .comm-editor-list > p { color:#738087; }
+      .communications-page .comm-editor-list .comm-field { margin:14px 0; }
+      .communications-page .comm-editor-list .comm-field input, .communications-page .comm-editor-list .comm-field textarea { margin-top:5px; }
+      .communications-page .comm-editor-list .comm-attachments { margin-top:14px; }
       @media(max-width:600px) { .gmail-settings .gmail-status-panel { align-items:flex-start; flex-direction:column; } }
       .communications-page .recipient-preview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 20px; margin-top:10px; }
       .communications-page .recipient-preview p { margin:3px 0; overflow-wrap:anywhere; }
@@ -2794,7 +2846,7 @@ function CommunicationsSection({ role }: { role: string }) {
         <div className="comm-recipient-panel"><div className="comm-recipient-count">Alumnes i expedients disponibles</div>{admissions.filter(a=>a.academic_year_id===selectedYear && (!selectedCourse || a.course_offering_id===selectedCourse) && (!selectedStatuses.length || selectedStatuses.includes(a.status))).map(a=>{const p=pupilRecords.find(x=>x.id===a.pupil_id); if(!p)return null; const label=`${p.first_name} ${p.last_name}`.trim(); const course=courses.find(c=>c.id===a.course_offering_id); return <label key={a.id} style={{display:'flex',alignItems:'center',gap:10,padding:'9px 2px',borderBottom:'1px solid #e7ece9',fontWeight:500}}><input type="checkbox" checked={selectedAdmissionIds.includes(a.id)} onChange={e=>{setSelectedAdmissionIds(current=>e.target.checked?[...current,a.id]:current.filter(id=>id!==a.id));setPreviewRecipients([]);setNotice('');}} /><span><b>{label}</b><small style={{display:'block',color:'#738087'}}>{course?.course_name||'Curs no identificat'} · {a.status||'Sense estat'}</small></span></label>})}{admissions.filter(a=>a.academic_year_id===selectedYear && (!selectedCourse || a.course_offering_id===selectedCourse) && (!selectedStatuses.length || selectedStatuses.includes(a.status))).length===0&&<p className="pupils-status">No hi ha expedients amb aquests filtres.</p>}</div>
         <div className="comm-filter-actions"><button className="secondary" type="button" disabled={busy||!selectedYear||!selectedAdmissionIds.length} onClick={buildRecipients}>{busy?'Comprovant…':'Previsualitzar destinataris dels alumnes seleccionats'}</button><span className="pupils-status">Seleccionats: {selectedAdmissionIds.length} expedients.</span></div>
         {previewRecipients.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">Previsualització per alumne: {new Set(previewRecipients.map(r=>r.admission_id)).size} expedients · {previewRecipients.length} enviaments previstos</div>{[...new Map(previewRecipients.map(r=>[r.admission_id,r])).values()].map(group=><div key={group.admission_id} style={{padding:'12px 0',borderBottom:'1px solid #dce5e1'}}><b>{group.pupil_name}</b><div className="recipient-preview">{previewRecipients.filter(r=>r.admission_id===group.admission_id).map(r=><p key={`${r.admission_id}-${r.email}`}><b>{r.name}</b><br/><small>{r.email}</small></p>)}</div></div>)}</div>}
-        {previewRecipients.length>0 && <div className="comm-recipient-panel"><b>Següent pas pendent</b><p>La selecció i els destinataris ja es poden validar per alumne. Encara no s'habilita el desament ni l'enviament perquè cal completar l'editor d'assumpte, missatge i adjunts independents per a cada expedient. Això evita que un document d'un germà s'adjunti a un altre.</p></div>}
+        {previewRecipients.length>0 && <div className="comm-editor-list"><h3>Editor individual de comunicacions</h3><p>Cada alumne tindrà el seu propi assumpte, missatge i conjunt de documents. Desa només esborranys; aquesta pantalla encara no envia correus.</p>{[...new Map(previewRecipients.map(r=>[r.admission_id,r])).values()].map(group=>{const draft=individualDrafts[group.admission_id]||{subject:'',message:'',files:[]};const recipients=previewRecipients.filter(r=>r.admission_id===group.admission_id);return <div key={group.admission_id} className="comm-recipient-panel"><h4>{group.pupil_name}</h4><p className="comm-hint">{recipients.map(r=>r.email).join(' · ')}</p><label className="comm-field">Assumpte<input value={draft.subject} onChange={e=>updateIndividualDraft(group.admission_id,{subject:e.target.value})} placeholder={`Assumpte per a ${group.pupil_name}`} /></label><label className="comm-field">Missatge<textarea value={draft.message} onChange={e=>updateIndividualDraft(group.admission_id,{message:e.target.value})} placeholder={`Benvolgut/da {{nom_tutor}},\n\nUs escrivim en relació amb {{nom_alumne}}...`} /></label><div className="comm-attachments"><b>Documents adjunts de {group.pupil_name}</b><input type="file" multiple onChange={e=>updateIndividualDraft(group.admission_id,{files:Array.from(e.target.files||[])})} /><p className="comm-hint">Màxim 20 MB en total per alumne. Els fitxers només s'adjunten a aquesta comunicació.</p>{draft.files.length>0&&<ul className="comm-file-list">{draft.files.map((file,index)=><li key={`${file.name}-${index}`}>{file.name} · {(file.size/1024/1024).toFixed(2)} MB</li>)}</ul>}</div></div>})}<div className="comm-form-actions"><button className="primary" type="button" disabled={busy} onClick={()=>void saveIndividualDrafts()}>{busy?'Desant…':'Desar els esborranys individuals'}</button></div></div>}
       </>}
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
     </section>
