@@ -269,7 +269,6 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
     const { data: yearRows, error: yearError } = await supabase
       .from('academic_years')
       .select('id, name, is_active')
-      .eq('is_active', true)
       .order('start_date', { ascending: false });
 
     if (yearError) {
@@ -2204,6 +2203,8 @@ type DashboardAdmission = {
   pre_registration_date: string | null;
   enrollment_date: string | null;
   created_at: string;
+  source_channels: string[] | null;
+  source_other: string | null;
 };
 type DashboardInterview = {
   id: string;
@@ -2268,7 +2269,7 @@ function DashboardSection() {
         { data: offerRows, error: offerError },
       ] = await Promise.all([
         supabase.from('admissions')
-          .select('id, pupil_id, course_offering_id, status, place_type, pre_registration_code, pre_registration_date, enrollment_date, created_at')
+          .select('id, pupil_id, course_offering_id, status, place_type, pre_registration_code, pre_registration_date, enrollment_date, created_at, source_channels, source_other')
           .eq('academic_year_id', yearId)
           .order('created_at', { ascending: false }),
         supabase.from('course_offerings')
@@ -2341,6 +2342,13 @@ function DashboardSection() {
     count: admissions.filter(item => item.course_offering_id === course.id).length,
   }));
   const maxCourseCount = Math.max(1, ...courseCounts.map(item => item.count));
+  const sourceLabels = ['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Altres'];
+  const sourceCounts = sourceLabels.map(label => ({
+    label,
+    count: admissions.filter(item => (item.source_channels || []).includes(label)).length,
+  }));
+  const maxSourceCount = Math.max(1, ...sourceCounts.map(item => item.count));
+  const sourceTotal = admissions.filter(item => (item.source_channels || []).length > 0).length;
   const offerMap = new Map(offers.map(item => [item.course_offering_id, item]));
   const totalPlaces = offers.reduce((sum, item) => sum + item.places_a + item.places_b + item.places_ordinary, 0);
   const courseMetrics: DashboardCourseMetric[] = courses.map(course => {
@@ -2391,6 +2399,20 @@ function DashboardSection() {
           <small>{label}</small><h2>{value}</h2><em>{description}</em>
         </section>)}
       </div>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Com ens heu conegut?</h3>
+        <p>Origen de les famílies dels expedients del curs seleccionat. Es poden indicar diversos canals per família; per això els recomptes no són excloents.</p>
+        {sourceCounts.some(item => item.count > 0) ? <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+          {sourceCounts.map(item => <div key={item.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 190px) minmax(80px, 1fr) 42px', alignItems: 'center', gap: 12 }}>
+            <span>{item.label}</span>
+            <div style={{ height: 13, background: '#edf1ef', borderRadius: 8, overflow: 'hidden' }}>
+              <div style={{ width: `${item.count / maxSourceCount * 100}%`, height: '100%', background: '#27865A', borderRadius: 8 }} />
+            </div>
+            <b style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{item.count}</b>
+          </div>)}
+          <small>{sourceTotal} de {admissions.length} expedients tenen almenys un canal informat.</small>
+        </div> : <p>Encara no hi ha informació sobre com ens han conegut les famílies en aquest curs.</p>}
+      </section>
       <section className="card" style={{ marginTop: 16 }}>
         <h3>Preinscripcions i oferta de places per curs</h3>
         <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
@@ -3096,6 +3118,7 @@ export default function App() {
   }
 
   return <div className="shell">
+    <style>{`body { font-size: calc(1rem + 1pt); }`}</style>
     <aside className={open ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><img className="brand-logo" src="/logo-escola.png" alt="Vedruna Carme Sabadell" /><div><b>VCS Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
       <div className="school">● Centre educatiu <span>⌄</span></div>
