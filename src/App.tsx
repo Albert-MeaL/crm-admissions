@@ -2605,6 +2605,11 @@ function CommunicationsSection({ role }: { role: string }) {
   const [dryRunResults, setDryRunResults] = useState<Array<{pupil:string; recipients:number; attachments:number; ok:boolean}>>([]);
   const [validatingDryRun, setValidatingDryRun] = useState(false);
   const [sendingThreeDrafts, setSendingThreeDrafts] = useState(false);
+  const [detailCommunication, setDetailCommunication] = useState<any | null>(null);
+  const [detailRecipients, setDetailRecipients] = useState<any[]>([]);
+  const [detailAttachments, setDetailAttachments] = useState<any[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
 
   async function loadData() {
     if (!supabase) return;
@@ -2751,6 +2756,37 @@ function CommunicationsSection({ role }: { role: string }) {
       await loadData();
     } catch(e:any) { setError(e.message || 'No s’ha pogut desar la comunicació.'); }
     finally { setBusy(false); }
+  }
+
+  async function openCommunicationDetail(communication:any) {
+    if (!supabase) return;
+    setDetailCommunication(communication);
+    setDetailRecipients([]);
+    setDetailAttachments([]);
+    setDetailError('');
+    setDetailLoading(true);
+    try {
+      const [recipientRes, attachmentRes, pupilRes, admissionRes] = await Promise.all([
+        supabase.from('communication_recipients').select('id,guardian_id,recipient_name,recipient_email,pupil_name,status,gmail_message_id,error_message,sent_at,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
+        supabase.from('communication_attachments').select('id,file_name,storage_path,mime_type,file_size,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
+        communication.pupil_id ? supabase.from('pupils').select('id,first_name,last_name').eq('id',communication.pupil_id).maybeSingle() : Promise.resolve({data:null,error:null} as any),
+        communication.admission_id ? supabase.from('admissions').select('id,status,academic_year_id,course_offering_id').eq('id',communication.admission_id).maybeSingle() : Promise.resolve({data:null,error:null} as any)
+      ]);
+      if (recipientRes.error || attachmentRes.error || pupilRes.error || admissionRes.error) throw new Error(recipientRes.error?.message || attachmentRes.error?.message || pupilRes.error?.message || admissionRes.error?.message || 'No s’ha pogut carregar el detall.');
+      const attachments = await Promise.all((attachmentRes.data||[]).map(async (item:any)=>{
+        const {data,error} = await supabase.storage.from('communication-attachments').createSignedUrl(item.storage_path, 300);
+        return {...item, signed_url: error ? null : data?.signedUrl || null, signed_url_error: error?.message || null};
+      }));
+      const course = admissionRes.data?.course_offering_id ? courses.find((c:any)=>c.id===admissionRes.data.course_offering_id) : null;
+      const year = admissionRes.data?.academic_year_id ? years.find((y:any)=>y.id===admissionRes.data.academic_year_id) : null;
+      setDetailCommunication({...communication, pupil:pupilRes.data, admission:admissionRes.data, course, academicYear:year});
+      setDetailRecipients(recipientRes.data||[]);
+      setDetailAttachments(attachments);
+    } catch (e:any) {
+      setDetailError(e.message || 'No s’ha pogut carregar el detall de la comunicació.');
+    } finally {
+      setDetailLoading(false);
+    }
   }
 
   async function validateThreeIndividualDrafts() {
@@ -2951,7 +2987,22 @@ function CommunicationsSection({ role }: { role: string }) {
     </section>
     <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="secondary" onClick={loadData}>Actualitzar</button><button className="secondary" type="button" disabled={validatingDryRun || role !== 'admin'} onClick={()=>void validateThreeIndividualDrafts()}>{validatingDryRun?'Validant sense enviar…':'Validar els 3 esborranys (dry-run)'}</button><button className="primary" type="button" disabled={validatingDryRun || sendingThreeDrafts || role !== 'admin'} onClick={()=>void sendThreeIndividualDrafts()}>{sendingThreeDrafts?'Enviant comunicacions…':'Enviar les 3 comunicacions de prova (5 correus)'}</button></div></div>
       {dryRunResults.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">Resultat de validació sense enviament</div>{dryRunResults.map(r=><p key={r.pupil} style={{margin:'8px 0'}}><b>{r.ok?'✓':'✕'} {r.pupil}</b> · {r.recipients} destinataris · {r.attachments} adjunts</p>)}</div>}
-      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span></div>)}
+      {detailCommunication && <div className="comm-recipient-panel" style={{marginTop:18}}>
+        <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',flexWrap:'wrap'}}><div className="comm-recipient-count">Detall de la comunicació</div><button className="secondary" type="button" onClick={()=>{setDetailCommunication(null);setDetailRecipients([]);setDetailAttachments([]);setDetailError('');}}>Tancar detall</button></div>
+        {detailLoading ? <p>Carregant detall…</p> : <>
+          {detailError && <p className="error-message">{detailError}</p>}
+          {!detailError && <>
+            <h4 style={{marginBottom:6}}>{detailCommunication.subject}</h4>
+            <p><b>Alumne:</b> {detailCommunication.pupil ? `${detailCommunication.pupil.first_name} ${detailCommunication.pupil.last_name}` : 'No vinculat (comunicació antiga)'}</p>
+            <p><b>Curs:</b> {detailCommunication.course?.course_name || 'No disponible'} · <b>Any acadèmic:</b> {detailCommunication.academicYear?.name || 'No disponible'}</p>
+            <p><b>Estat de l’expedient:</b> {detailCommunication.admission?.status || 'No disponible'} · <b>Data de creació:</b> {new Date(detailCommunication.created_at).toLocaleString('ca-ES')}</p>
+            <div style={{marginTop:14}}><b>Missatge</b><pre style={{whiteSpace:'pre-wrap',font: 'inherit',background:'#fff',border:'1px solid #dce5e1',borderRadius:8,padding:12,marginTop:8}}>{detailCommunication.message || 'No hi ha contingut de missatge disponible.'}</pre></div>
+            <div style={{marginTop:16}}><b>Destinataris i resultat individual</b>{detailRecipients.length===0?<p className="pupils-status">No hi ha destinataris registrats.</p>:detailRecipients.map((r:any)=><div key={r.id} style={{borderTop:'1px solid #dce5e1',padding:'12px 0',display:'grid',gridTemplateColumns:'minmax(180px,1fr) minmax(160px,1fr)',gap:8}}><div><b>{r.recipient_name}</b><small style={{display:'block',color:'#738087'}}>{r.recipient_email}</small><small style={{display:'block',color:'#738087'}}>Alumne: {r.pupil_name || 'No indicat'}</small></div><div><b>Estat: {r.status}</b><small style={{display:'block',color:'#738087'}}>Enviat: {r.sent_at ? new Date(r.sent_at).toLocaleString('ca-ES') : 'No enviat'}</small>{r.gmail_message_id && <small style={{display:'block',color:'#738087',overflowWrap:'anywhere'}}>Gmail ID: {r.gmail_message_id}</small>}{r.error_message && <small style={{display:'block',color:'#a12636'}}>Error: {r.error_message}</small>}</div></div>)}</div>
+            <div style={{marginTop:16}}><b>Documents adjunts</b>{detailAttachments.length===0?<p className="pupils-status">No hi ha documents adjunts.</p>:<ul>{detailAttachments.map((a:any)=><li key={a.id} style={{margin:'8px 0'}}>{a.signed_url ? <a href={a.signed_url} target="_blank" rel="noreferrer">{a.file_name}</a> : <span>{a.file_name} · No s’ha pogut generar l’enllaç temporal {a.signed_url_error ? `(${a.signed_url_error})` : ''}</span>} <small style={{color:'#738087'}}> · {a.file_size ? `${(a.file_size/1024/1024).toFixed(2)} MB` : 'Mida desconeguda'}</small></li>)}</ul>}</div>
+          </>}
+        </>}
+      </div>}
+      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span><button className="secondary" type="button" onClick={()=>void openCommunicationDetail(c)}>Veure detall</button></div></div>)}
     </section>
   </section>;
 }
