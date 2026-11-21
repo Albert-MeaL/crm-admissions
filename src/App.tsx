@@ -2604,6 +2604,7 @@ function CommunicationsSection({ role }: { role: string }) {
   const [individualDrafts, setIndividualDrafts] = useState<Record<string,{subject:string;message:string;files:File[]}>>({});
   const [dryRunResults, setDryRunResults] = useState<Array<{pupil:string; recipients:number; attachments:number; ok:boolean}>>([]);
   const [validatingDryRun, setValidatingDryRun] = useState(false);
+  const [sendingThreeDrafts, setSendingThreeDrafts] = useState(false);
 
   async function loadData() {
     if (!supabase) return;
@@ -2785,6 +2786,69 @@ function CommunicationsSection({ role }: { role: string }) {
     }
   }
 
+  async function sendThreeIndividualDrafts() {
+    if (!supabase || role !== 'admin' || sendingThreeDrafts || validatingDryRun) return;
+    const expected = [
+      { pupilId: '0e108ea0-c74a-488b-92a4-892a31496601', pupil: 'Joan prova formulari', recipients: 1, attachments: 1 },
+      { pupilId: 'e955ca12-959a-4349-813f-9f92c93fff01', pupil: 'Laia Prova CRM', recipients: 2, attachments: 1 },
+      { pupilId: '0b2fc2bb-369e-4501-afb5-e31b406046ec', pupil: 'Marc Prova CRM', recipients: 2, attachments: 1 },
+    ];
+    setSendingThreeDrafts(true); setError(''); setNotice('');
+    const validated:Array<{pupil:string;communicationId:string;recipients:number;attachments:number}> = [];
+    try {
+      // Resolve exactly one still-draft communication for each approved test pupil.
+      for (const item of expected) {
+        const matches = communications.filter(c => c.pupil_id === item.pupilId && c.status === 'draft');
+        if (matches.length !== 1) throw new Error(`${item.pupil}: s'esperava exactament un esborrany pendent i se n'han trobat ${matches.length}. No s'ha enviat cap comunicació.`);
+        const communication = matches[0];
+        const { data, error: invokeError } = await supabase.functions.invoke('gmail-send', {
+          body: { communication_id: communication.id, dry_run: true }
+        });
+        if (invokeError) throw new Error(`Validació prèvia de ${item.pupil}: ${invokeError.message}. No s'ha enviat cap comunicació.`);
+        if (!data?.success || data?.dry_run !== true) throw new Error(`Validació prèvia de ${item.pupil}: ${data?.error || 'No s’ha confirmat dry_run.'} No s'ha enviat cap comunicació.`);
+        const recipients = Number(data.recipients || 0);
+        const attachments = Number(data.attachments || 0);
+        if (recipients !== item.recipients || attachments !== item.attachments) {
+          throw new Error(`${item.pupil}: s'esperaven ${item.recipients} destinataris i ${item.attachments} adjunts, però s'han validat ${recipients} i ${attachments}. No s'ha enviat cap comunicació.`);
+        }
+        validated.push({ pupil:item.pupil, communicationId:communication.id, recipients, attachments });
+      }
+      const summary = validated.map(v=>`${v.pupil}: ${v.recipients} destinatari(s), ${v.attachments} adjunt(s)`).join('\n');
+      const confirmed = window.confirm(`CONFIRMACIÓ D'ENVIAMENT REAL\n\nS'enviaran 5 correus individuals des del compte institucional, amb 3 documents diferents:\n\n${summary}\n\nEls correus no es poden recuperar un cop enviats. Vols continuar?`);
+      if (!confirmed) {
+        setNotice('Enviament cancel·lat. Les tres comunicacions continuen com a esborranys; no s’ha enviat cap correu.');
+        return;
+      }
+      const outcomes:Array<{pupil:string;sent:number;failed:number;status:string}> = [];
+      for (const item of validated) {
+        const { data, error: invokeError } = await supabase.functions.invoke('gmail-send', {
+          body: { communication_id: item.communicationId }
+        });
+        if (invokeError) {
+          // A transport error can happen after Gmail has accepted the message. Stop to avoid accidental duplicates.
+          await loadData();
+          throw new Error(`S'ha interromput el procés en ${item.pupil}: ${invokeError.message}. No tornis a prémer enviar fins a revisar l'historial i els registres de Supabase, perquè el servidor podria haver processat l'enviament.`);
+        }
+        const sent = Number(data?.sent || 0);
+        const failed = Number(data?.failed || 0);
+        const status = String(data?.status || 'desconegut');
+        outcomes.push({ pupil:item.pupil, sent, failed, status });
+        if (!data?.success || status !== 'completed' || sent !== item.recipients || failed !== 0) {
+          await loadData();
+          setNotice(`Procés parcial. ${outcomes.map(o=>`${o.pupil}: ${o.sent} enviats, ${o.failed} errors`).join(' · ')}. Revisa l'historial abans de repetir cap enviament.`);
+          return;
+        }
+      }
+      setNotice(`Enviament completat: ${outcomes.map(o=>`${o.pupil}: ${o.sent} enviats`).join(' · ')}. Total: 5 correus enviats i 0 errors.`);
+      await loadData();
+    } catch (e:any) {
+      setError(e.message || 'No s’ha pogut completar l’enviament de prova.');
+      await loadData();
+    } finally {
+      setSendingThreeDrafts(false);
+    }
+  }
+
   function updateIndividualDraft(admissionId:string, patch:Partial<{subject:string;message:string;files:File[]}>) {
     setIndividualDrafts(current=>({ ...current, [admissionId]: { subject: current[admissionId]?.subject || '', message: current[admissionId]?.message || '', files: current[admissionId]?.files || [], ...patch } }));
   }
@@ -2885,7 +2949,7 @@ function CommunicationsSection({ role }: { role: string }) {
       </>}
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
     </section>
-    <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="secondary" onClick={loadData}>Actualitzar</button><button className="secondary" type="button" disabled={validatingDryRun || role !== 'admin'} onClick={()=>void validateThreeIndividualDrafts()}>{validatingDryRun?'Validant sense enviar…':'Validar els 3 esborranys (dry-run)'}</button></div></div>
+    <section className="card"><div className="section-heading"><h3>Historial de comunicacions</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="secondary" onClick={loadData}>Actualitzar</button><button className="secondary" type="button" disabled={validatingDryRun || role !== 'admin'} onClick={()=>void validateThreeIndividualDrafts()}>{validatingDryRun?'Validant sense enviar…':'Validar els 3 esborranys (dry-run)'}</button><button className="primary" type="button" disabled={validatingDryRun || sendingThreeDrafts || role !== 'admin'} onClick={()=>void sendThreeIndividualDrafts()}>{sendingThreeDrafts?'Enviant comunicacions…':'Enviar les 3 comunicacions de prova (5 correus)'}</button></div></div>
       {dryRunResults.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">Resultat de validació sense enviament</div>{dryRunResults.map(r=><p key={r.pupil} style={{margin:'8px 0'}}><b>{r.ok?'✓':'✕'} {r.pupil}</b> · {r.recipients} destinataris · {r.attachments} adjunts</p>)}</div>}
       {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div><b>{c.subject}</b><small>{new Date(c.created_at).toLocaleString('ca-ES')} · {c.total_recipients} destinataris</small></div><span>{c.status} · {c.sent_count||0} enviats · {c.failed_count||0} errors</span></div>)}
     </section>
