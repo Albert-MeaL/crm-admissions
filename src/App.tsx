@@ -2759,8 +2759,9 @@ function CommunicationsSection({ role }: { role: string }) {
   }
 
   async function openCommunicationDetail(communication:any) {
-    const storageClient = supabase;
-    if (!storageClient) return;
+    if (!supabase) return;
+    // Captura una referencia no nul·la per a les operacions asíncrones internes.
+    const db = supabase;
     setDetailCommunication(communication);
     setDetailRecipients([]);
     setDetailAttachments([]);
@@ -2768,14 +2769,14 @@ function CommunicationsSection({ role }: { role: string }) {
     setDetailLoading(true);
     try {
       const [recipientRes, attachmentRes, pupilRes, admissionRes] = await Promise.all([
-        supabase.from('communication_recipients').select('id,guardian_id,recipient_name,recipient_email,pupil_name,status,gmail_message_id,error_message,sent_at,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
-        supabase.from('communication_attachments').select('id,file_name,storage_path,mime_type,file_size,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
-        communication.pupil_id ? supabase.from('pupils').select('id,first_name,last_name').eq('id',communication.pupil_id).maybeSingle() : Promise.resolve({data:null,error:null} as any),
-        communication.admission_id ? supabase.from('admissions').select('id,status,academic_year_id,course_offering_id').eq('id',communication.admission_id).maybeSingle() : Promise.resolve({data:null,error:null} as any)
+        db.from('communication_recipients').select('id,guardian_id,recipient_name,recipient_email,pupil_name,status,gmail_message_id,error_message,sent_at,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
+        db.from('communication_attachments').select('id,file_name,storage_path,mime_type,file_size,created_at').eq('communication_id',communication.id).order('created_at',{ascending:true}),
+        communication.pupil_id ? db.from('pupils').select('id,first_name,last_name').eq('id',communication.pupil_id).maybeSingle() : Promise.resolve({data:null,error:null} as any),
+        communication.admission_id ? db.from('admissions').select('id,status,academic_year_id,course_offering_id').eq('id',communication.admission_id).maybeSingle() : Promise.resolve({data:null,error:null} as any)
       ]);
       if (recipientRes.error || attachmentRes.error || pupilRes.error || admissionRes.error) throw new Error(recipientRes.error?.message || attachmentRes.error?.message || pupilRes.error?.message || admissionRes.error?.message || 'No s’ha pogut carregar el detall.');
       const attachments = await Promise.all((attachmentRes.data||[]).map(async (item:any)=>{
-        const {data,error} = await storageClient.storage.from('communication-attachments').createSignedUrl(item.storage_path, 300);
+        const {data,error} = await db.storage.from('communication-attachments').createSignedUrl(item.storage_path, 300);
         return {...item, signed_url: error ? null : data?.signedUrl || null, signed_url_error: error?.message || null};
       }));
       const course = admissionRes.data?.course_offering_id ? courses.find((c:any)=>c.id===admissionRes.data.course_offering_id) : null;
