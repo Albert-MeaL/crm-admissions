@@ -2620,6 +2620,50 @@ function CommunicationsSection({ role }: { role: string }) {
   }
   useEffect(() => { void loadData(); }, []);
 
+  async function buildReducedTestRecipients() {
+    if (!supabase || role !== 'admin') return;
+    setBusy(true); setError(''); setNotice(''); setPreviewRecipients([]);
+    const expected = [
+      { email: 'albertmerino2@gmail.com', pupilName: 'Joan prova formulari' },
+      { email: 'albertmerino@escoladelcarme.cat', pupilName: 'Laia Prova CRM' },
+      { email: 'amerino5@xtec.cat', pupilName: 'Laia Prova CRM' },
+    ];
+    try {
+      const [yearRes, pupilsRes, guardiansRes] = await Promise.all([
+        supabase.from('academic_years').select('id,name').eq('name','2027-2028').maybeSingle(),
+        supabase.from('pupils').select('id,first_name,last_name'),
+        supabase.from('guardians').select('id,first_name,last_name,email').in('email', expected.map(x=>x.email)),
+      ]);
+      if (yearRes.error || pupilsRes.error || guardiansRes.error) throw new Error(yearRes.error?.message || pupilsRes.error?.message || guardiansRes.error?.message);
+      if (!yearRes.data) throw new Error('No s’ha trobat el curs acadèmic 2027-2028.');
+      const normalized = (value:string) => value.trim().toLocaleLowerCase('ca');
+      const pupils = new Map((pupilsRes.data||[]).map((p:any)=>[normalized(`${p.first_name} ${p.last_name}`),p]));
+      const guardians = new Map((guardiansRes.data||[]).map((g:any)=>[normalized(g.email||''),g]));
+      const selectedPupils = expected.map(x=>pupils.get(normalized(x.pupilName))).filter(Boolean) as any[];
+      if (selectedPupils.length !== 2) throw new Error('No s’han localitzat exactament els dos alumnes de prova. Comprova els noms dels registres.');
+      const [linksRes, admissionRes] = await Promise.all([
+        supabase.from('pupil_guardians').select('pupil_id,guardian_id').in('pupil_id', selectedPupils.map(p=>p.id)),
+        supabase.from('admissions').select('id,pupil_id,academic_year_id,course_offering_id').eq('academic_year_id',yearRes.data.id).in('pupil_id',selectedPupils.map(p=>p.id)),
+      ]);
+      if (linksRes.error || admissionRes.error) throw new Error(linksRes.error?.message || admissionRes.error?.message);
+      const recipients = [] as Array<{guardian_id:string;email:string;name:string;pupil_name:string;pupil_id:string;admission_id:string}>;
+      for (const item of expected) {
+        const guardian:any = guardians.get(normalized(item.email));
+        const pupil:any = pupils.get(normalized(item.pupilName));
+        if (!guardian) throw new Error(`No s’ha trobat el tutor amb l’adreça ${item.email} a la taula de tutors.`);
+        if (!pupil) throw new Error(`No s’ha trobat l’alumne ${item.pupilName}.`);
+        const linked = (linksRes.data||[]).some((link:any)=>link.pupil_id===pupil.id && link.guardian_id===guardian.id);
+        if (!linked) throw new Error(`L’adreça ${item.email} no està vinculada a ${item.pupilName} a pupil_guardians.`);
+        const admission:any = (admissionRes.data||[]).find((a:any)=>a.pupil_id===pupil.id);
+        if (!admission) throw new Error(`No s’ha trobat l’expedient de ${item.pupilName} per al curs 2027-2028.`);
+        recipients.push({guardian_id:guardian.id,email:item.email,name:`${guardian.first_name} ${guardian.last_name||''}`.trim(),pupil_name:item.pupilName,pupil_id:pupil.id,admission_id:admission.id});
+      }
+      setSelectedYear(yearRes.data.id); setSelectedCourse(''); setSelectedStatuses([]); setPreviewRecipients(recipients);
+      setNotice('Prova preparada: exactament 3 destinataris verificats i vinculats als dos alumnes de prova. Encara no s’ha enviat res.');
+    } catch (e:any) { setError(e.message || 'No s’han pogut preparar els destinataris de prova.'); }
+    finally { setBusy(false); }
+  }
+
   async function buildRecipients() {
     if (!supabase) return;
     setBusy(true); setError(''); setNotice('');
@@ -2656,12 +2700,17 @@ function CommunicationsSection({ role }: { role: string }) {
     finally { setBusy(false); }
   }
 
-  async function saveDraft(event: FormEvent) {
+  async function saveDraft(event: FormEvent, sendNow = false) {
     event.preventDefault(); if (!supabase || role !== 'admin') return;
     setBusy(true); setError(''); setNotice('');
     try {
       if (!subject.trim() || !message.trim()) throw new Error('L’assumpte i el missatge són obligatoris.');
       if (!previewRecipients.length) throw new Error('Primer calcula els destinataris i comprova que n’hi hagi almenys un.');
+      if (sendNow) {
+        const allowed = ['albertmerino2@gmail.com','albertmerino@escoladelcarme.cat','amerino5@xtec.cat'];
+        const actual = previewRecipients.map(r=>r.email.toLowerCase()).sort();
+        if (actual.length !== 3 || actual.join('|') !== [...allowed].sort().join('|')) throw new Error('L’enviament de prova només està permès als tres destinataris autoritzats. Torna a preparar els destinataris de prova.');
+      }
       const totalSize = files.reduce((n,f)=>n+f.size,0);
       if (totalSize > 20*1024*1024) throw new Error('La mida total dels adjunts no pot superar 20 MB.');
       const {data: authData} = await supabase.auth.getUser();
@@ -2677,7 +2726,16 @@ function CommunicationsSection({ role }: { role: string }) {
         const {error: attachmentError} = await supabase.from('communication_attachments').insert({communication_id:communication.id,file_name:file.name,storage_path:path,mime_type:file.type||null,file_size:file.size});
         if (attachmentError) throw attachmentError;
       }
-      setSubject(''); setMessage(''); setFiles([]); setPreviewRecipients([]); setNotice('Esborrany desat correctament. L’enviament encara no està activat des d’aquesta pantalla.');
+      if (sendNow) {
+        const { data: sendData, error: sendError } = await supabase.functions.invoke('gmail-send', { body: { communication_id: communication.id } });
+        if (sendError) throw sendError;
+        if (sendData?.error) throw new Error(sendData.error);
+        const sent = Number(sendData?.sent || 0); const failed = Number(sendData?.failed || 0);
+        setNotice(`Prova processada: ${sent} correus enviats i ${failed} errors. Consulta el detall a l’historial de comunicacions.`);
+      } else {
+        setNotice('Esborrany desat correctament. Encara no s’ha enviat cap correu.');
+      }
+      setSubject(''); setMessage(''); setFiles([]); setPreviewRecipients([]);
       await loadData();
     } catch(e:any) { setError(e.message || 'No s’ha pogut desar la comunicació.'); }
     finally { setBusy(false); }
@@ -2717,21 +2775,21 @@ function CommunicationsSection({ role }: { role: string }) {
     `}</style>
     <section className="card">
       <h3>Nova comunicació</h3>
-      <p className="comm-intro">Prepara un enviament individualitzat a tots els tutors legals amb correu electrònic vàlid dels expedients del curs seleccionat. Per defecte s’inclouen tots els estats; pots restringir la selecció amb els filtres. Cada adreça rebrà un missatge individual i els correus duplicats s’unificaran. Els esborranys es desen a Supabase; l’enviament real encara no està activat en aquesta fase.</p>
+      <p className="comm-intro">Prepara un enviament individualitzat als tutors legals. Pots utilitzar els filtres generals o preparar la prova reduïda, que verifica exclusivament els tres correus acordats i els vincula als dos alumnes de prova. Cada adreça rep un missatge individual.</p>
       {role !== 'admin' ? <p className="pupils-status">Només l’administrador pot crear comunicacions.</p> : <>
         <div className="comm-filter-grid">
           <label>Curs acadèmic<select value={selectedYear} onChange={e=>{setSelectedYear(e.target.value);setSelectedCourse('');setPreviewRecipients([]);}}><option value="">Selecciona curs acadèmic</option>{years.map(y=><option key={y.id} value={y.id}>{y.name}{y.is_active?' · Actiu':''}</option>)}</select></label>
           <label>Curs<select value={selectedCourse} onChange={e=>{setSelectedCourse(e.target.value);setPreviewRecipients([]);}}><option value="">Tots els cursos</option>{courseOptions.map(c=><option key={c.id} value={c.id}>{c.course_name}</option>)}</select></label>
           <label>Estat de l’expedient<select value={selectedStatuses[0] || ''} onChange={e=>{setSelectedStatuses(e.target.value?[e.target.value]:[]);setPreviewRecipients([]);}}><option value="">Tots els estats</option><option value="Nou contacte">Nou contacte</option><option value="Primer contacte">Primer contacte</option><option value="Informació enviada">Informació enviada</option><option value="Visita pendent">Visita pendent</option><option value="Visita realitzada">Visita realitzada</option><option value="Seguiment">Seguiment</option><option value="Preinscripció">Preinscripció</option><option value="Matrícula formalitzada">Matrícula formalitzada</option></select></label>
         </div>
-        <div className="comm-filter-actions"><button className="secondary" type="button" disabled={busy||!selectedYear} onClick={buildRecipients}>{busy?'Calculant…':'Calcular destinataris'}</button><span className="pupils-status">La selecció inclou tots els estats si no n’esculls cap.</span></div>
+        <div className="comm-filter-actions"><button className="secondary" type="button" disabled={busy||!selectedYear} onClick={buildRecipients}>{busy?'Calculant…':'Calcular destinataris'}</button><button className="secondary" type="button" disabled={busy} onClick={buildReducedTestRecipients}>{busy?'Preparant…':'Preparar prova reduïda (3 destinataris)'}</button><span className="pupils-status">La selecció inclou tots els estats si no n’esculls cap. La prova reduïda només inclou els tres correus acordats.</span></div>
         {previewRecipients.length>0 && <div className="comm-recipient-panel"><div className="comm-recipient-count">{previewRecipients.length} destinataris únics</div><div className="recipient-preview">{previewRecipients.slice(0,12).map(r=><p key={r.email}><b>{r.name}</b><br/><small>{r.email} · {r.pupil_name}</small></p>)}{previewRecipients.length>12&&<p>i {previewRecipients.length-12} destinataris més…</p>}</div></div>}
         <form onSubmit={saveDraft} className="comm-form">
           <label className="comm-field">Assumpte<input value={subject} onChange={e=>setSubject(e.target.value)} maxLength={200} required placeholder="Assumpte del correu" /></label>
           <label className="comm-field">Missatge<textarea value={message} onChange={e=>setMessage(e.target.value)} rows={10} maxLength={50000} required placeholder="Escriu el missatge. Pots utilitzar {{nom_tutor}}, {{nom_alumne}} i {{correu_tutor}}." /></label>
           <p className="comm-hint">Variables disponibles: {'{{nom_tutor}}'}, {'{{nom_alumne}}'} i {'{{correu_tutor}}'}.</p>
           <div className="comm-attachments"><label className="comm-field">Documents adjunts<input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp,.ppt,.pptx" onChange={e=>setFiles(Array.from(e.target.files||[]))} /></label>{files.length>0&&<div className="comm-file-list">{files.map(f=>f.name).join(' · ')}<br/>Mida total: {(totalAttachmentSize/1024/1024).toFixed(1)} MB</div>}<p className="comm-hint" style={{marginTop:8}}>Mida màxima total: 20 MB.</p></div>
-          <div className="comm-form-actions"><button className="primary" type="submit" disabled={busy}>{busy?'Desant…':'Desar esborrany'}</button></div>
+          <div className="comm-form-actions" style={{gap:10,flexWrap:'wrap'}}><button className="secondary" type="submit" disabled={busy}>{busy?'Desant…':'Desar esborrany'}</button><button className="primary" type="button" disabled={busy || previewRecipients.length!==3 || !subject.trim() || !message.trim()} onClick={()=>{ if (window.confirm('S’enviaran 3 correus individuals als tres destinataris de prova acordats. Vols continuar?')) void saveDraft({preventDefault:()=>{} } as FormEvent,true); }}>{busy?'Processant…':'Desar i enviar prova (3 correus)'}</button></div>
         </form>
       </>}
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
