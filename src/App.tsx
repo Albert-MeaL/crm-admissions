@@ -2759,7 +2759,8 @@ function CommunicationsSection({ role }: { role: string }) {
   }
 
   async function openCommunicationDetail(communication:any) {
-    if (!supabase) return;
+    const storageClient = supabase;
+    if (!storageClient) return;
     setDetailCommunication(communication);
     setDetailRecipients([]);
     setDetailAttachments([]);
@@ -2774,7 +2775,7 @@ function CommunicationsSection({ role }: { role: string }) {
       ]);
       if (recipientRes.error || attachmentRes.error || pupilRes.error || admissionRes.error) throw new Error(recipientRes.error?.message || attachmentRes.error?.message || pupilRes.error?.message || admissionRes.error?.message || 'No s’ha pogut carregar el detall.');
       const attachments = await Promise.all((attachmentRes.data||[]).map(async (item:any)=>{
-        const {data,error} = await supabase.storage.from('communication-attachments').createSignedUrl(item.storage_path, 300);
+        const {data,error} = await storageClient.storage.from('communication-attachments').createSignedUrl(item.storage_path, 300);
         return {...item, signed_url: error ? null : data?.signedUrl || null, signed_url_error: error?.message || null};
       }));
       const course = admissionRes.data?.course_offering_id ? courses.find((c:any)=>c.id===admissionRes.data.course_offering_id) : null;
