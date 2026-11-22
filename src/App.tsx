@@ -2629,6 +2629,8 @@ function CommunicationsSection({ role }: { role: string }) {
   const [detailAttachments, setDetailAttachments] = useState<any[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [validationBusyId, setValidationBusyId] = useState<string | null>(null);
+  const [validationResults, setValidationResults] = useState<Record<string, string>>({});
 
   async function loadData() {
     if (!supabase) return;
@@ -2731,6 +2733,42 @@ function CommunicationsSection({ role }: { role: string }) {
       await loadData();
     } catch(e:any) { setError(e.message || 'No s’ha pogut desar la comunicació.'); }
     finally { setBusy(false); }
+  }
+
+  async function validateCommunicationWithoutSending(communication:any) {
+    if (!supabase || role !== 'admin') return;
+    if (!communication?.id || !communication.pupil_id || !communication.admission_id) {
+      setError('Només es poden validar esborranys individuals vinculats a un alumne i expedient.');
+      return;
+    }
+    if (communication.status !== 'draft') {
+      setError('La validació sense enviament només està disponible per a comunicacions en estat draft.');
+      return;
+    }
+
+    setValidationBusyId(communication.id);
+    setError('');
+    setNotice('');
+    setValidationResults(current => ({ ...current, [communication.id]: '' }));
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('gmail-send', {
+        body: { communication_id: communication.id, dry_run: true }
+      });
+      if (invokeError) throw invokeError;
+      if (data?.error) throw new Error(data.error);
+      if (data?.dry_run !== true || data?.success !== true) {
+        throw new Error('La funció no ha confirmat una validació sense enviament. No s’ha considerat la prova superada.');
+      }
+      const recipientCount = Number(data.recipients || 0);
+      const attachmentCount = Number(data.attachments || 0);
+      const attachmentSize = Number(data.attachment_bytes || 0);
+      const result = `Validació correcta: ${recipientCount} destinataris i ${attachmentCount} documents adjunts (${(attachmentSize / 1024 / 1024).toFixed(2)} MB). No s’ha enviat cap correu.`;
+      setValidationResults(current => ({ ...current, [communication.id]: result }));
+    } catch (e:any) {
+      setValidationResults(current => ({ ...current, [communication.id]: `Validació no superada: ${e.message || 'Error desconegut'}` }));
+    } finally {
+      setValidationBusyId(null);
+    }
   }
 
   async function openCommunicationDetail(communication:any) {
@@ -2900,7 +2938,7 @@ function CommunicationsSection({ role }: { role: string }) {
           </>}
         </>}
       </div>}
-      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div className="comm-history-main"><b>{c.subject || 'Comunicació sense assumpte'}</b><div className="comm-history-meta"><span>{new Date(c.created_at).toLocaleString('ca-ES')}</span><span>·</span><span>{c.total_recipients || 0} destinataris</span><span className={`comm-status ${String(c.status||'').toLowerCase()}`}>{c.status || 'Estat desconegut'}</span></div></div><div className="comm-history-actions"><span className="comm-history-stats">{c.sent_count||0} enviats · {c.failed_count||0} errors</span><button className="secondary" type="button" onClick={()=>void openCommunicationDetail(c)}>Veure detall</button></div></div>)}
+      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div className="comm-history-main"><b>{c.subject || 'Comunicació sense assumpte'}</b><div className="comm-history-meta"><span>{new Date(c.created_at).toLocaleString('ca-ES')}</span><span>·</span><span>{c.total_recipients || 0} destinataris</span><span className={`comm-status ${String(c.status||'').toLowerCase()}`}>{c.status || 'Estat desconegut'}</span></div>{validationResults[c.id] && <p className={validationResults[c.id].startsWith('Validació correcta:') ? 'success-message' : 'error-message'}>{validationResults[c.id]}</p>}</div><div className="comm-history-actions"><span className="comm-history-stats">{c.sent_count||0} enviats · {c.failed_count||0} errors</span><button className="secondary" type="button" onClick={()=>void openCommunicationDetail(c)}>Veure detall</button>{role === 'admin' && c.status === 'draft' && c.pupil_id && c.admission_id && <button className="secondary" type="button" disabled={validationBusyId !== null} onClick={()=>void validateCommunicationWithoutSending(c)}>{validationBusyId === c.id ? 'Validant…' : 'Validar (sense enviar)'}</button>}</div></div>)}
     </section>
   </section>;
 }
