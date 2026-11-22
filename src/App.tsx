@@ -3090,7 +3090,7 @@ export default function App() {
   }
 
   return <div className="shell">
-    <style>{`body { font-size: calc(1rem + 1pt); }`}</style>
+    <style>{`body { font-size: calc(1rem + 2pt); }`}</style>
     <aside className={open ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><img className="brand-logo" src="/logo-escola.png" alt="Vedruna Carme Sabadell" /><div><b>VCS Admissions</b><small>GESTIÓ ESCOLAR</small></div><button className="close" onClick={() => setOpen(false)}><X /></button></div>
       <div className="school">● Centre educatiu <span>⌄</span></div>
