@@ -1384,7 +1384,7 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
                         </label>
                         <fieldset className="pupil-notes-field" style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '22px', rowGap: '10px' }}>
                           <legend>Com ens heu conegut?</legend>
-                          {['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Altres'].map(channel => (
+                          {['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Mare/pare exalumne', 'Altres'].map(channel => (
                             <label key={channel} style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', margin: 0, whiteSpace: 'nowrap' }}><input type="checkbox" checked={(admission.source_channels || []).includes(channel)} onChange={event => {
                               const current = admission.source_channels || [];
                               const next = event.target.checked ? [...current, channel] : current.filter(item => item !== channel);
@@ -1712,6 +1712,7 @@ type GlobalInterviewRow = {
   interview_status: 'No fet' | 'Fet';
   pupil_name: string;
   course_name: string;
+  stage: string;
   academic_year: string;
   admission_status: string;
   place_type: string | null;
@@ -1720,7 +1721,9 @@ type GlobalInterviewRow = {
 
 function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => void }) {
   const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
+  const [stageFilter, setStageFilter] = useState('Totes');
   const [courseFilter, setCourseFilter] = useState('Tots');
+  const [statusFilter, setStatusFilter] = useState('Tots');
   const [placeFilter, setPlaceFilter] = useState('Tots');
   const [interviewerFilter, setInterviewerFilter] = useState('Tots');
   const [searchTerm, setSearchTerm] = useState('');
@@ -1789,7 +1792,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       supabase.from('interviews').select('id, admission_id, interview_date, interviewer, interview_status')
         .in('admission_id', admissionIds).eq('is_primary', true),
       pupilIds.length ? supabase.from('pupils').select('id, first_name, last_name').in('id', pupilIds) : Promise.resolve({ data: [], error: null } as any),
-      offeringIds.length ? supabase.from('course_offerings').select('id, course_name').in('id', offeringIds) : Promise.resolve({ data: [], error: null } as any),
+      offeringIds.length ? supabase.from('course_offerings').select('id, course_name, stage').in('id', offeringIds) : Promise.resolve({ data: [], error: null } as any),
       yearIds.length ? supabase.from('academic_years').select('id, name').in('id', yearIds) : Promise.resolve({ data: [], error: null } as any),
     ]);
     const lookupError = interviewsRes.error || pupilsRes.error || offeringsRes.error || yearsRes.error;
@@ -1801,8 +1804,8 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     const pupilMap = new Map<string, string>(
       (pupilsRes.data ?? []).map((item: any) => [String(item.id), `${item.first_name ?? ''} ${item.last_name ?? ''}`.trim()] as [string, string])
     );
-    const offeringMap = new Map<string, string>(
-      (offeringsRes.data ?? []).map((item: any) => [String(item.id), String(item.course_name ?? '')] as [string, string])
+    const offeringMap = new Map<string, { course_name: string; stage: string }>(
+      (offeringsRes.data ?? []).map((item: any) => [String(item.id), { course_name: String(item.course_name ?? ''), stage: String(item.stage ?? '—') }] as [string, { course_name: string; stage: string }])
     );
     const yearMap = new Map<string, string>(
       (yearsRes.data ?? []).map((item: any) => [String(item.id), String(item.name ?? '')] as [string, string])
@@ -1810,13 +1813,15 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     const mapped: GlobalInterviewRow[] = admissions.flatMap((admission: any): GlobalInterviewRow[] => {
       if (!admission.pupil_id) return [];
       const interview: any = interviewMap.get(String(admission.id));
+      const offering = offeringMap.get(String(admission.course_offering_id));
       return [{
         id: admission.id, admission_id: admission.id, interview_id: interview?.id || null,
         pupil_id: admission.pupil_id, interview_date: interview?.interview_date || null,
         interviewer: interview?.interviewer || null,
         interview_status: interview?.interview_status || 'No fet',
         pupil_name: pupilMap.get(String(admission.pupil_id)) || 'Alumne no trobat',
-        course_name: offeringMap.get(String(admission.course_offering_id)) || 'Curs no especificat',
+        course_name: offering?.course_name || 'Curs no especificat',
+        stage: offering?.stage || '—',
         academic_year: yearMap.get(String(admission.academic_year_id)) || '—',
         admission_status: admission.status || '—', place_type: admission.place_type || null,
         has_interview: Boolean(interview),
@@ -1869,11 +1874,14 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     if (updateError) { setRows(current => current.map(item => item.id === row.id ? { ...item, interview_status: previous } : item)); setError('No s’ha pogut desar l’estat de l’entrevista: ' + updateError.message); }
   }
 
-  const courses = Array.from(new Set(rows.map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const stages = Array.from(new Set(rows.map(row => row.stage).filter(stage => stage && stage !== '—'))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const courses = Array.from(new Set(rows.filter(row => stageFilter === 'Totes' || row.stage === stageFilter).map(row => row.course_name))).sort((a, b) => a.localeCompare(b, 'ca'));
+  const statuses = Array.from(new Set(rows.map(row => row.admission_status).filter(status => status && status !== '—'))).sort((a, b) => a.localeCompare(b, 'ca'));
   const interviewers = Array.from(new Set(rows.map(row => (row.interviewer || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ca'));
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase('ca');
   const filtered = rows.filter(row => (!normalizedSearch || row.pupil_name.toLocaleLowerCase('ca').includes(normalizedSearch) || (row.interviewer || '').toLocaleLowerCase('ca').includes(normalizedSearch)) &&
-    (courseFilter === 'Tots' || row.course_name === courseFilter) && (placeFilter === 'Tots' || row.place_type === placeFilter) &&
+    (stageFilter === 'Totes' || row.stage === stageFilter) && (courseFilter === 'Tots' || row.course_name === courseFilter) &&
+    (statusFilter === 'Tots' || row.admission_status === statusFilter) && (placeFilter === 'Tots' || row.place_type === placeFilter) &&
     (interviewerFilter === 'Tots' || (row.interviewer || '').trim() === interviewerFilter));
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -1889,8 +1897,14 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
           <label className="course-filter">Cerca alumne o entrevistador/a
             <input type="search" value={searchTerm} onChange={event => { setSearchTerm(event.target.value); setCurrentPage(1); }} placeholder="Escriu per cercar..." />
           </label>
+          <label className="course-filter">Filtra per etapa
+            <select value={stageFilter} onChange={event => { setStageFilter(event.target.value); setCourseFilter('Tots'); setCurrentPage(1); }}><option value="Totes">Totes les etapes</option>{stages.map(stage => <option key={stage} value={stage}>{stage}</option>)}</select>
+          </label>
           <label className="course-filter">Filtra per curs
             <select value={courseFilter} onChange={event => { setCourseFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els cursos</option>{courses.map(course => <option key={course} value={course}>{course}</option>)}</select>
+          </label>
+          <label className="course-filter">Filtra per estat del procés
+            <select value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els estats</option>{statuses.map(status => <option key={status} value={status}>{status}</option>)}</select>
           </label>
           <label className="course-filter">Filtra per tipus de plaça
             <select value={placeFilter} onChange={event => { setPlaceFilter(event.target.value); setCurrentPage(1); }}><option value="Tots">Tots els tipus</option><option value="A">Tipus A</option><option value="B">Tipus B</option><option value="ORDINARIA">Ordinària</option></select>
@@ -1950,20 +1964,21 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       </div>
     </form>}
     {error && <div className="auth-error" role="alert">{error}</div>}
-    <div className="stats interview-stats" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+    <div className="stats interview-stats" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
       <section className="card"><small>Expedients registrats</small><h2>{filtered.length}</h2></section>
       <section className="card"><small>Expedients I3</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'I3').length}</h2></section>
+      <section className="card"><small>Expedients primària</small><h2>{filtered.filter(row => row.stage.trim().toLocaleLowerCase('ca').startsWith('prim') || /^P\d/i.test(row.course_name.trim())).length}</h2></section>
       <section className="card"><small>Expedients S1</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'S1').length}</h2></section>
       <section className="card"><small>Entrevistes fetes</small><h2>{interviewRegistered.filter(row => row.interview_status === 'Fet').length}</h2></section>
       <section className="card"><small>Entrevistes pendents</small><h2>{pendingCount}</h2></section>
     </div>
     {loading ? <p className="pupils-status">Carregant expedients…</p> : filtered.length === 0 ? <div className="pupils-empty"><b>No hi ha expedients per mostrar</b><p>Utilitza «Nova entrevista» per donar d’alta un alumne i el seu primer expedient.</p></div> : <>
       <div className="pupils-table-wrap"><table className="pupils-table global-interviews-table">
-        <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Estat entrevista</th><th>Estat expedient</th><th>Plaça</th><th>Accions</th></tr></thead>
+        <thead><tr><th>Data de l’entrevista</th><th>Alumne/a</th><th>Etapa</th><th>Curs</th><th>Any acadèmic</th><th>Entrevistador/a</th><th>Estat entrevista</th><th>Estat del procés</th><th>Plaça</th><th>Accions</th></tr></thead>
         <tbody>{paginatedRows.map(row => <tr key={row.id}>
           <td>{row.interview_date ? new Date(row.interview_date).toLocaleDateString('ca-ES') : 'Pendent de programar'}</td>
           <td><button className="pupil-name-link" type="button" onClick={() => onOpenPupil(row.pupil_id)}>{row.pupil_name}</button></td>
-          <td>{row.course_name}</td><td>{row.academic_year}</td><td>{row.interviewer || '—'}</td>
+          <td>{row.stage}</td><td>{row.course_name}</td><td>{row.academic_year}</td><td>{row.interviewer || '—'}</td>
           <td>{row.has_interview
             ? <select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status} onChange={event => void updateInterviewStatus(row, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select>
             : <span className="pupils-status">Sense entrevista inicial</span>}</td>
@@ -2342,7 +2357,7 @@ function DashboardSection() {
     count: admissions.filter(item => item.course_offering_id === course.id).length,
   }));
   const maxCourseCount = Math.max(1, ...courseCounts.map(item => item.count));
-  const sourceLabels = ['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Altres'];
+  const sourceLabels = ['Xarxes', 'Boca-orella', 'Un docent', 'Cerca a internet', 'Germà/na al centre', 'Mare/pare exalumne', 'Altres'];
   const sourceCounts = sourceLabels.map(label => ({
     label,
     count: admissions.filter(item => (item.source_channels || []).includes(label)).length,
@@ -2400,20 +2415,6 @@ function DashboardSection() {
         </section>)}
       </div>
       <section className="card" style={{ marginTop: 16 }}>
-        <h3>Com ens heu conegut?</h3>
-        <p>Origen de les famílies dels expedients del curs seleccionat. Es poden indicar diversos canals per família; per això els recomptes no són excloents.</p>
-        {sourceCounts.some(item => item.count > 0) ? <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-          {sourceCounts.map(item => <div key={item.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 190px) minmax(80px, 1fr) 42px', alignItems: 'center', gap: 12 }}>
-            <span>{item.label}</span>
-            <div style={{ height: 13, background: '#edf1ef', borderRadius: 8, overflow: 'hidden' }}>
-              <div style={{ width: `${item.count / maxSourceCount * 100}%`, height: '100%', background: '#27865A', borderRadius: 8 }} />
-            </div>
-            <b style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{item.count}</b>
-          </div>)}
-          <small>{sourceTotal} de {admissions.length} expedients tenen almenys un canal informat.</small>
-        </div> : <p>Encara no hi ha informació sobre com ens han conegut les famílies en aquest curs.</p>}
-      </section>
-      <section className="card" style={{ marginTop: 16 }}>
         <h3>Preinscripcions i oferta de places per curs</h3>
         <p>Les barres indiquen les preinscripcions registrades. La línia marca el nombre de places ofertades. A sota es mostra la conversió de les entrevistes fetes en preinscripcions.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', margin: '12px 0 16px' }}>
@@ -2442,6 +2443,20 @@ function DashboardSection() {
           </div>
         </div> : <p className="pupils-status">No hi ha cursos configurats per a aquest any acadèmic.</p>}
         <p className="pupils-status" style={{ marginTop: 12, fontSize: 11 }}>Conversió = preinscripcions amb entrevista feta ÷ entrevistes fetes. Si no hi ha entrevistes fetes, es mostra 0%.</p>
+      </section>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Com ens heu conegut?</h3>
+        <p>Origen de les famílies dels expedients del curs seleccionat. Es poden indicar diversos canals per família; per això els recomptes no són excloents.</p>
+        {sourceCounts.some(item => item.count > 0) ? <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+          {sourceCounts.map(item => <div key={item.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 190px) minmax(80px, 1fr) 42px', alignItems: 'center', gap: 12 }}>
+            <span>{item.label}</span>
+            <div style={{ height: 13, background: '#edf1ef', borderRadius: 8, overflow: 'hidden' }}>
+              <div style={{ width: `${item.count / maxSourceCount * 100}%`, height: '100%', background: '#27865A', borderRadius: 8 }} />
+            </div>
+            <b style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{item.count}</b>
+          </div>)}
+          <small>{sourceTotal} de {admissions.length} expedients tenen almenys un canal informat.</small>
+        </div> : <p>Encara no hi ha informació sobre com ens han conegut les famílies en aquest curs.</p>}
       </section>
       <div className="columns">
         <section className="card">
