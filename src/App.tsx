@@ -2631,7 +2631,6 @@ function CommunicationsSection({ role }: { role: string }) {
   const [detailError, setDetailError] = useState('');
   const [validationBusyId, setValidationBusyId] = useState<string | null>(null);
   const [validationResults, setValidationResults] = useState<Record<string, string>>({});
-  const [sendBusyId, setSendBusyId] = useState<string | null>(null);
 
   async function loadData() {
     if (!supabase) return;
@@ -2769,65 +2768,6 @@ function CommunicationsSection({ role }: { role: string }) {
       setValidationResults(current => ({ ...current, [communication.id]: `Validació no superada: ${e.message || 'Error desconegut'}` }));
     } finally {
       setValidationBusyId(null);
-    }
-  }
-
-  async function sendSingleTestCommunication(communication:any) {
-    if (!supabase || role !== 'admin') return;
-    const testEmail = 'albertmerino2@gmail.com';
-    if (
-      communication?.subject !== 'prova 3' ||
-      communication?.status !== 'draft' ||
-      !communication?.pupil_id ||
-      !communication?.admission_id
-    ) {
-      setError('L’enviament real està limitat a l’esborrany de prova «prova 3».');
-      return;
-    }
-
-    setSendBusyId(communication.id);
-    setError('');
-    setNotice('');
-    try {
-      const { data: recipientRows, error: recipientError } = await supabase
-        .from('communication_recipients')
-        .select('id, recipient_email, status')
-        .eq('communication_id', communication.id);
-
-      if (recipientError) throw recipientError;
-      if (!recipientRows || recipientRows.length !== 1) {
-        throw new Error('La prova real exigeix exactament un destinatari.');
-      }
-      const recipient = recipientRows[0];
-      if (String(recipient.recipient_email || '').trim().toLowerCase() !== testEmail) {
-        throw new Error('El destinatari no coincideix amb l’adreça autoritzada per a aquesta prova.');
-      }
-      if (recipient.status !== 'pending') {
-        throw new Error(`El destinatari no està pendent d’enviament (estat actual: ${recipient.status}).`);
-      }
-
-      const confirmed = window.confirm(
-        `CONFIRMA L’ENVIAMENT REAL\n\nComunicació: ${communication.subject}\nDestinatari: ${testEmail}\n\nS’enviarà el missatge i el PDF adjunt, si n’hi ha. Vols continuar?`
-      );
-      if (!confirmed) return;
-
-      const { data, error: invokeError } = await supabase.functions.invoke('gmail-send', {
-        body: { communication_id: communication.id }
-      });
-      if (invokeError) throw invokeError;
-      if (data?.error) throw new Error(data.error);
-
-      await loadData();
-      if (data?.success === true && Number(data?.sent) === 1) {
-        setNotice('Enviament real completat: 1 correu acceptat per Gmail. Consulta el detall i comprova la recepció a la bústia de prova.');
-      } else {
-        setError(`Enviament no confirmat com a complet. Estat: ${data?.status || 'desconegut'}; enviats: ${data?.sent ?? '—'}; errors: ${data?.failed ?? '—'}; incerts: ${data?.uncertain ?? '—'}. Revisa el detall abans de qualsevol altre intent.`);
-      }
-    } catch (e:any) {
-      setError(e.message || 'No s’ha pogut completar l’enviament de prova. Revisa l’historial abans de tornar-ho a intentar.');
-      await loadData();
-    } finally {
-      setSendBusyId(null);
     }
   }
 
@@ -2998,7 +2938,7 @@ function CommunicationsSection({ role }: { role: string }) {
           </>}
         </>}
       </div>}
-      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div className="comm-history-main"><b>{c.subject || 'Comunicació sense assumpte'}</b><div className="comm-history-meta"><span>{new Date(c.created_at).toLocaleString('ca-ES')}</span><span>·</span><span>{c.total_recipients || 0} destinataris</span><span className={`comm-status ${String(c.status||'').toLowerCase()}`}>{c.status || 'Estat desconegut'}</span></div>{validationResults[c.id] && <p className={validationResults[c.id].startsWith('Validació correcta:') ? 'success-message' : 'error-message'}>{validationResults[c.id]}</p>}</div><div className="comm-history-actions"><span className="comm-history-stats">{c.sent_count||0} enviats · {c.failed_count||0} errors</span><button className="secondary" type="button" onClick={()=>void openCommunicationDetail(c)}>Veure detall</button>{role === 'admin' && c.status === 'draft' && c.pupil_id && c.admission_id && <button className="secondary" type="button" disabled={validationBusyId !== null || sendBusyId !== null} onClick={()=>void validateCommunicationWithoutSending(c)}>{validationBusyId === c.id ? 'Validant…' : 'Validar (sense enviar)'}</button>}{role === 'admin' && c.subject === 'prova 3' && c.status === 'draft' && <button className="primary" type="button" disabled={sendBusyId !== null || validationBusyId !== null} onClick={()=>void sendSingleTestCommunication(c)}>{sendBusyId === c.id ? 'Enviant…' : 'Enviar prova real'}</button>}</div></div>)}
+      {loading?<p>Carregant…</p>:communications.length===0?<p className="pupils-status">Encara no hi ha comunicacions desades.</p>:communications.map(c=><div className="comm-history-row" key={c.id}><div className="comm-history-main"><b>{c.subject || 'Comunicació sense assumpte'}</b><div className="comm-history-meta"><span>{new Date(c.created_at).toLocaleString('ca-ES')}</span><span>·</span><span>{c.total_recipients || 0} destinataris</span><span className={`comm-status ${String(c.status||'').toLowerCase()}`}>{c.status || 'Estat desconegut'}</span></div>{validationResults[c.id] && <p className={validationResults[c.id].startsWith('Validació correcta:') ? 'success-message' : 'error-message'}>{validationResults[c.id]}</p>}</div><div className="comm-history-actions"><span className="comm-history-stats">{c.sent_count||0} enviats · {c.failed_count||0} errors</span><button className="secondary" type="button" onClick={()=>void openCommunicationDetail(c)}>Veure detall</button>{role === 'admin' && c.status === 'draft' && c.pupil_id && c.admission_id && <button className="secondary" type="button" disabled={validationBusyId !== null} onClick={()=>void validateCommunicationWithoutSending(c)}>{validationBusyId === c.id ? 'Validant…' : 'Validar (sense enviar)'}</button>}</div></div>)}
     </section>
   </section>;
 }
