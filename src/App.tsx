@@ -2918,6 +2918,18 @@ function CommunicationsSection({ role }: { role: string }) {
       {notice&&<p className="success-message">{notice}</p>}{error&&<p className="error-message">{error}</p>}
     </section>
     <section className="card"><div className="comm-history-header"><h3>Historial de comunicacions</h3><button className="secondary" type="button" onClick={loadData} disabled={loading}>{loading?'Actualitzant…':'Actualitzar historial'}</button></div>
+
+      {role === 'admin' && <div className="comm-filter-actions" style={{marginTop:12}}>
+        <button
+          className="secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => void validateSingleTestCommunication()}
+        >
+          {busy ? 'Validant…' : 'Validar correu de prova (sense enviar)'}
+        </button>
+      </div>}
+
       {detailCommunication && <div className="comm-recipient-panel" style={{marginTop:18}}>
         <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',flexWrap:'wrap'}}><div className="comm-recipient-count">Detall de la comunicació</div><button className="secondary" type="button" onClick={()=>{setDetailCommunication(null);setDetailRecipients([]);setDetailAttachments([]);setDetailError('');}}>Tancar detall</button></div>
         {detailLoading ? <p>Carregant detall…</p> : <>
