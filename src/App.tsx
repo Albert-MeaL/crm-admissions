@@ -2766,6 +2766,40 @@ function CommunicationsSection({ role }: { role: string }) {
     }
   }
 
+  async function validateSingleTestCommunication() {
+    if (!supabase || role !== 'admin') return;
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke(
+        'gmail-send',
+        {
+          body: {
+            communication_id: 'bf840b0f-77b1-4aae-a223-73f7f4bea457',
+            dry_run: true
+          }
+        }
+      );
+
+      if (invokeError) throw new Error(invokeError.message);
+
+      if (!data?.success || data?.dry_run !== true) {
+        throw new Error(data?.error || 'La validació no s’ha pogut completar.');
+      }
+
+      setNotice(
+        `Validació correcta: ${data.recipients} destinatari(s) i ${data.attachments} adjunt(s). No s’ha enviat cap correu.`
+      );
+    } catch (e: any) {
+      setError(e.message || 'Error durant la validació.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function updateIndividualDraft(admissionId:string, patch:Partial<{subject:string;message:string;files:File[]}>) {
     setIndividualDrafts(current=>({ ...current, [admissionId]: { subject: current[admissionId]?.subject || '', message: current[admissionId]?.message || '', files: current[admissionId]?.files || [], ...patch } }));
   }
