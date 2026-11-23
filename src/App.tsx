@@ -1496,9 +1496,9 @@ function PupilsSection({ openPupilId, onOpenPupilHandled, onExit }: { openPupilI
                     <h5>Dades familiars i de contacte</h5>
                     <p className="pupils-muted">Si la família ja té contactes registrats, apareixeran emplenats. Pots completar o actualitzar les dades aquí.</p>
                     {[{ title: 'Progenitor/a o tutor/a 1', value: admissionGuardian1, setter: setAdmissionGuardian1 }, { title: 'Progenitor/a o tutor/a 2', value: admissionGuardian2, setter: setAdmissionGuardian2 }].map((entry, index) => (
-                      <div className="admission-guardian-panel" key={index}>
+                      <div className="admission-guardian-panel" key={index} style={{ display: 'block', visibility: 'visible', opacity: 1, width: '100%', margin: '12px 0', padding: '16px', border: '1px solid #dce5e1', borderRadius: '10px', background: '#fff' }}>
                         <div className="admission-guardian-heading"><strong>{entry.title}</strong><label className="admission-primary-choice"><input type="radio" name="admission-primary-guardian" checked={entry.value.is_primary} onChange={() => { setAdmissionGuardian1(current => ({ ...current, is_primary: index === 0 })); setAdmissionGuardian2(current => ({ ...current, is_primary: index === 1 })); }} /> Contacte principal</label></div>
-                        <div className="admission-form-grid">
+                        <div className="admission-form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginTop: '14px' }}>
                           <label>Nom {index === 0 ? '*' : ''}<input maxLength={100} value={entry.value.first_name} required={index === 0} onChange={event => entry.setter(current => ({ ...current, first_name: event.target.value }))} /></label>
                           <label>Cognoms<input maxLength={150} value={entry.value.last_name} onChange={event => entry.setter(current => ({ ...current, last_name: event.target.value }))} /></label>
                           <label>Relació amb l’alumne/a<select value={entry.value.relationship} onChange={event => entry.setter(current => ({ ...current, relationship: event.target.value }))}><option value="Mare">Mare</option><option value="Pare">Pare</option><option value="Tutor/a legal">Tutor/a legal</option><option value="Altres">Altres</option></select></label>
@@ -1924,7 +1924,7 @@ type GlobalInterviewRow = {
   has_interview: boolean;
 };
 
-function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => void }) {
+function InterviewsSection({ onOpenPupil, role }: { onOpenPupil: (pupilId: string) => void; role: string }) {
   const [rows, setRows] = useState<GlobalInterviewRow[]>([]);
   const [stageFilter, setStageFilter] = useState('Totes');
   const [courseFilter, setCourseFilter] = useState('Tots');
@@ -1936,6 +1936,8 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [deletingPupilId, setDeletingPupilId] = useState<string | null>(null);
   const [showNewForm, setShowNewForm] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
   const [newFormError, setNewFormError] = useState('');
@@ -2067,6 +2069,141 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
     await load();
   }
 
+  async function deleteCompletePupilRecord(row: GlobalInterviewRow) {
+    if (!supabase || role !== 'admin' || deletingPupilId) return;
+    const pupilName = row.pupil_name;
+    const confirmed = window.confirm(
+      `ATENCIÓ: eliminaràs definitivament tot el registre de ${pupilName}.\n\n` +
+      `S'eliminaran tots els seus expedients, entrevistes, anotacions, activitats, comunicacions individuals i vinculacions familiars. ` +
+      `La família i els tutors només s'eliminaran si no són compartits amb cap germà o germana.\n\nAquesta acció no es pot desfer. Vols continuar?`
+    );
+    if (!confirmed) return;
+
+    setDeletingPupilId(row.pupil_id);
+    setError('');
+    setNotice('');
+    const db = supabase;
+    const ensure = (error: any, context: string) => {
+      if (error) throw new Error(`${context}: ${error.message || 'Error desconegut'}`);
+    };
+    try {
+      // Recarrega les relacions directament de la base de dades abans d'esborrar.
+      const [pupilRes, admissionsRes, linksRes] = await Promise.all([
+        db.from('pupils').select('id, family_id').eq('id', row.pupil_id).maybeSingle(),
+        db.from('admissions').select('id').eq('pupil_id', row.pupil_id),
+        db.from('pupil_guardians').select('guardian_id').eq('pupil_id', row.pupil_id),
+      ]);
+      ensure(pupilRes.error, 'No s’ha pogut consultar l’alumne');
+      ensure(admissionsRes.error, 'No s’han pogut consultar els expedients');
+      ensure(linksRes.error, 'No s’han pogut consultar els contactes familiars');
+      if (!pupilRes.data) throw new Error('L’alumne ja no existeix o no és accessible. Actualitza el llistat.');
+
+      const admissionIds = (admissionsRes.data || []).map((item: any) => String(item.id));
+      const guardianIds = [...new Set((linksRes.data || []).map((item: any) => String(item.guardian_id)))];
+      const familyId = pupilRes.data.family_id ? String(pupilRes.data.family_id) : null;
+
+      // Determina si la família és compartida amb germans abans d'eliminar cap dada familiar.
+      let siblingIds: string[] = [];
+      if (familyId) {
+        const siblingsRes = await db.from('pupils').select('id').eq('family_id', familyId).neq('id', row.pupil_id);
+        ensure(siblingsRes.error, 'No s’ha pogut comprovar si hi ha germans vinculats a la família');
+        siblingIds = (siblingsRes.data || []).map((item: any) => String(item.id));
+      }
+
+      // Entrevistes i anotacions associades als expedients de l'alumne.
+      if (admissionIds.length) {
+        const interviewsRes = await db.from('interviews').select('id').in('admission_id', admissionIds);
+        ensure(interviewsRes.error, 'No s’han pogut consultar les entrevistes');
+        const interviewIds = (interviewsRes.data || []).map((item: any) => String(item.id));
+        if (interviewIds.length) {
+          const updatesDelete = await db.from('interview_updates').delete().in('interview_id', interviewIds);
+          ensure(updatesDelete.error, 'No s’han pogut eliminar les anotacions de les entrevistes');
+        }
+        const interviewsDelete = await db.from('interviews').delete().in('admission_id', admissionIds);
+        ensure(interviewsDelete.error, 'No s’han pogut eliminar les entrevistes');
+        const activitiesDelete = await db.from('activities').delete().in('admission_id', admissionIds);
+        ensure(activitiesDelete.error, 'No s’han pogut eliminar les activitats');
+      }
+
+      // Comunicacions individuals vinculades a aquest alumne o als seus expedients.
+      const communicationIdSet = new Set<string>();
+      const pupilCommunications = await db.from('communications').select('id').eq('pupil_id', row.pupil_id);
+      ensure(pupilCommunications.error, 'No s’han pogut consultar les comunicacions de l’alumne');
+      (pupilCommunications.data || []).forEach((item: any) => communicationIdSet.add(String(item.id)));
+      if (admissionIds.length) {
+        const admissionCommunications = await db.from('communications').select('id').in('admission_id', admissionIds);
+        ensure(admissionCommunications.error, 'No s’han pogut consultar les comunicacions dels expedients');
+        (admissionCommunications.data || []).forEach((item: any) => communicationIdSet.add(String(item.id)));
+      }
+      const recipientByPupil = await db.from('communication_recipients').delete().eq('pupil_id', row.pupil_id);
+      ensure(recipientByPupil.error, 'No s’han pogut eliminar els destinataris de les comunicacions');
+      if (admissionIds.length) {
+        const recipientByAdmission = await db.from('communication_recipients').delete().in('admission_id', admissionIds);
+        ensure(recipientByAdmission.error, 'No s’han pogut eliminar els destinataris dels expedients');
+      }
+      const communicationIds = [...communicationIdSet];
+      if (communicationIds.length) {
+        const attachmentsRes = await db.from('communication_attachments').select('storage_path').in('communication_id', communicationIds);
+        ensure(attachmentsRes.error, 'No s’han pogut consultar els documents adjunts');
+        const storagePaths = (attachmentsRes.data || []).map((item: any) => String(item.storage_path)).filter(Boolean);
+        if (storagePaths.length) {
+          const storageDelete = await db.storage.from('communication-attachments').remove(storagePaths);
+          ensure(storageDelete.error, 'No s’han pogut eliminar els fitxers adjunts de Storage');
+        }
+        const attachmentDelete = await db.from('communication_attachments').delete().in('communication_id', communicationIds);
+        ensure(attachmentDelete.error, 'No s’han pogut eliminar els registres dels documents adjunts');
+        const communicationDelete = await db.from('communications').delete().in('id', communicationIds);
+        ensure(communicationDelete.error, 'No s’han pogut eliminar les comunicacions individuals');
+      }
+
+      // Elimina tots els expedients del pupil.
+      if (admissionIds.length) {
+        const admissionDelete = await db.from('admissions').delete().in('id', admissionIds);
+        ensure(admissionDelete.error, 'No s’han pogut eliminar els expedients');
+      }
+
+      // Desvincula tutors. Només elimina un tutor si cap altre alumne el té vinculat.
+      const pupilLinksDelete = await db.from('pupil_guardians').delete().eq('pupil_id', row.pupil_id);
+      ensure(pupilLinksDelete.error, 'No s’han pogut eliminar les vinculacions familiars de l’alumne');
+      for (const guardianId of guardianIds) {
+        const remainingGuardianLinks = await db.from('pupil_guardians').select('pupil_id').eq('guardian_id', guardianId).limit(1);
+        ensure(remainingGuardianLinks.error, 'No s’ha pogut comprovar si un tutor és compartit amb altres alumnes');
+        if (!remainingGuardianLinks.data?.length) {
+          const guardianDelete = await db.from('guardians').delete().eq('id', guardianId);
+          ensure(guardianDelete.error, 'No s’ha pogut eliminar un tutor sense altres alumnes vinculats');
+        }
+      }
+
+      // Elimina la família només quan cap germà/ana en comparteix el registre.
+      if (familyId && siblingIds.length === 0) {
+        const familyGuardians = await db.from('guardians').select('id').eq('family_id', familyId);
+        ensure(familyGuardians.error, 'No s’han pogut consultar els tutors de la família');
+        const familyGuardianIds = (familyGuardians.data || []).map((item: any) => String(item.id));
+        for (const guardianId of familyGuardianIds) {
+          const remainingGuardianLinks = await db.from('pupil_guardians').select('pupil_id').eq('guardian_id', guardianId).limit(1);
+          ensure(remainingGuardianLinks.error, 'No s’ha pogut comprovar l’ús compartit d’un tutor');
+          if (!remainingGuardianLinks.data?.length) {
+            const guardianDelete = await db.from('guardians').delete().eq('id', guardianId);
+            ensure(guardianDelete.error, 'No s’ha pogut eliminar un tutor de la família');
+          }
+        }
+        const familyDelete = await db.from('families').delete().eq('id', familyId);
+        ensure(familyDelete.error, 'No s’ha pogut eliminar la fitxa familiar');
+      }
+
+      const pupilDelete = await db.from('pupils').delete().eq('id', row.pupil_id);
+      ensure(pupilDelete.error, 'No s’ha pogut eliminar la fitxa de l’alumne');
+
+      setNotice(`S’ha eliminat completament el registre de ${pupilName}. ${siblingIds.length ? 'La família compartida amb germans i les dades familiars associades s’han conservat.' : 'També s’ha eliminat la fitxa familiar perquè no tenia altres germans vinculats.'}`);
+      await load();
+    } catch (deleteError: any) {
+      setError(`L’eliminació s’ha aturat abans de completar-se. ${deleteError?.message || 'Error desconegut'}. Revisa les dades abans de tornar-ho a intentar.`);
+      await load();
+    } finally {
+      setDeletingPupilId(null);
+    }
+  }
+
   async function updateInterviewStatus(row: GlobalInterviewRow, nextStatus: 'No fet' | 'Fet') {
     if (!supabase) return;
     if (!row.interview_id) {
@@ -2169,6 +2306,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
       </div>
     </form>}
     {error && <div className="auth-error" role="alert">{error}</div>}
+    {notice && <div className="success-message" role="status">{notice}</div>}
     <div className="stats interview-stats" style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
       <section className="card"><small>Expedients registrats</small><h2>{filtered.length}</h2></section>
       <section className="card"><small>Expedients I3</small><h2>{filtered.filter(row => row.course_name.trim().toLocaleUpperCase('ca') === 'I3').length}</h2></section>
@@ -2188,7 +2326,7 @@ function InterviewsSection({ onOpenPupil }: { onOpenPupil: (pupilId: string) => 
             ? <select aria-label={`Estat entrevista de ${row.pupil_name}`} value={row.interview_status} onChange={event => void updateInterviewStatus(row, event.target.value as 'No fet' | 'Fet')} className={`interview-status-select ${row.interview_status === 'Fet' ? 'is-done' : 'is-pending'}`}><option value="No fet">No fet</option><option value="Fet">Fet</option></select>
             : <span className="pupils-status">Sense entrevista inicial</span>}</td>
           <td>{row.admission_status}</td><td>{row.place_type === 'ORDINARIA' ? 'Ordinària' : row.place_type || 'Sense classificar'}</td>
-          <td><button type="button" className="secondary" onClick={() => onOpenPupil(row.pupil_id)}>Obrir fitxa</button></td>
+          <td style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}><button type="button" className="secondary" onClick={() => onOpenPupil(row.pupil_id)}>Obrir fitxa</button>{role === 'admin' && <button type="button" className="secondary" disabled={deletingPupilId !== null} onClick={() => void deleteCompletePupilRecord(row)} style={{ borderColor: '#c62828', color: '#b42318' }}>{deletingPupilId === row.pupil_id ? 'Eliminant…' : 'Eliminar registre'}</button>}</td>
         </tr>)}</tbody>
       </table></div>
       <div className="interviews-pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginTop: '16px' }}>
@@ -3271,7 +3409,7 @@ export default function App() {
         {page === 'Entrevistes' ? (
           showPupilProfile
             ? <PupilsSection openPupilId={openPupilId} onOpenPupilHandled={() => setOpenPupilId(null)} onExit={() => { setShowPupilProfile(false); setOpenPupilId(null); }} />
-            : <InterviewsSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); }} />
+            : <InterviewsSection role={role} onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); }} />
         ) : page === 'Comunicacions' ? <CommunicationsSection role={role} /> : page === 'Configuració' ? <GmailSettingsSection role={role} /> : page === 'Preinscripció' ? <PreRegistrationSection onOpenPupil={pupilId => { setOpenPupilId(pupilId); setShowPupilProfile(true); setPage('Entrevistes'); }} /> : page === 'Oferta de places' ? <PlacesSection role={role} /> : page === 'Tauler' ? <DashboardSection /> : <section className="card empty"><h3>{page}</h3><p>Aquesta secció forma part de l'estructura inicial. La desenvoluparem i connectarem amb les dades de Supabase en els passos següents.</p><button className="secondary" onClick={() => setPage('Tauler')}>Tornar al tauler</button></section>}
         <footer>VCS Admissions · Entorn inicial de desenvolupament</footer>
       </article>
