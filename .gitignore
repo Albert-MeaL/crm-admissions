@@ -2,3 +2,9 @@ node_modules
 dist
 .env
 .env.local
+.env.*.local
+*.tsbuildinfo
+AUDITORIA_QA_CRM.md
+supabase/migrations/*diagnostic_ONLY.sql
+supabase/migrations/*data_repair_applied_log.sql
+
